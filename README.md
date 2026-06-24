@@ -1,73 +1,56 @@
-# React + TypeScript + Vite
+# Gestão Integrada
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Sistema local de gestão financeira, compras, estoque e RH — React + TypeScript + Vite.
 
-Currently, two official plugins are available:
+## Requisitos
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- [Node.js](https://nodejs.org/) 18+ (recomendado 20+)
+- npm
 
-## React Compiler
+## Instalação (após clonar)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+git clone https://github.com/MuriloFortes/gestao-integrada.git
+cd gestao-integrada
+npm install
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+O comando `npm install` cria automaticamente um **atalho na área de trabalho**:
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+| Sistema | Atalho |
+|---------|--------|
+| **macOS** | `Gestão Integrada.app` |
+| **Windows** | `Gestão Integrada.vbs` |
+| **Linux** | `gestao-integrada.desktop` |
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+### Usar o atalho
+
+1. Clique duas vezes no ícone na área de trabalho
+2. O servidor inicia **em background** (sem terminal visível)
+3. O navegador abre em `http://127.0.0.1:5173`
+
+Se já estiver rodando, apenas reabre o navegador.
+
+### Comandos manuais
+
+```bash
+npm run launch          # Inicia servidor + abre navegador
+npm run stop            # Encerra servidor em background
+npm run setup:desktop   # Recria o atalho na área de trabalho
+npm run dev             # Modo desenvolvimento (terminal visível)
+```
+
+Log do servidor em background: `.gestao-integrada.log`
+
+## Desenvolvimento
+
+```bash
+npm run dev
+```
+
+## Build de produção
+
+```bash
+npm run build
+npm run preview
 ```

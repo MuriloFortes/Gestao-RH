@@ -11,6 +11,9 @@ node_modules
 dist
 dist-ssr
 *.local
+.gestao-integrada.pid
+.gestao-integrada.log
+scripts/desktop-launcher.sh
 
 # Editor directories and files
 .vscode/*
