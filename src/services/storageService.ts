@@ -1,6 +1,19 @@
 import type { AppData } from '@/types'
 
-const STORAGE_KEY = 'gestao-integrada-data'
+export const STORAGE_KEY = 'gestao-integrada-data'
+
+/** Notifica o usuário quando o localStorage enche. */
+function notifyQuotaError() {
+  try {
+    const msg =
+      'Armazenamento local cheio. Exporte um backup e limpe dados antigos para continuar salvando.'
+    window.dispatchEvent(
+      new CustomEvent('gestao-quota-error', { detail: { message: msg } }),
+    )
+  } catch {
+    /* ignore */
+  }
+}
 
 export function loadData(): AppData | null {
   try {
@@ -13,7 +26,31 @@ export function loadData(): AppData | null {
 }
 
 export function saveData(data: AppData): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+  } catch (err) {
+    const isQuota =
+      err instanceof DOMException &&
+      (err.name === 'QuotaExceededError' ||
+        err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+        err.code === 1014 ||
+        err.code === 22)
+    if (isQuota) {
+      notifyQuotaError()
+    } else {
+      throw err
+    }
+  }
+}
+
+/** Estimativa de uso do localStorage em bytes. */
+export function getDataSizeEstimate(): number {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY) ?? ''
+    return raw.length * 2
+  } catch {
+    return 0
+  }
 }
 
 export function exportBackup(data: AppData): void {

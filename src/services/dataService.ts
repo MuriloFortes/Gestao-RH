@@ -11,6 +11,7 @@ import {
   todayISO,
 } from '@/utils/dateUtils'
 import { parseISO, isBefore, startOfDay, addDays } from 'date-fns'
+import { STORAGE_KEY } from '@/services/storageService'
 
 function createSeedData(): AppData {
   const today = todayISO()
@@ -380,12 +381,12 @@ export function normalizeAppData(data: Partial<AppData> & Record<string, unknown
 
 export function getInitialData(): AppData {
   try {
-    const raw = localStorage.getItem('gestao-integrada-data')
+    const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       return ensureMultiCompany(normalizeAppData(JSON.parse(raw)))
     }
   } catch {
-    const raw = localStorage.getItem('gestao-integrada-data')
+    const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const corruptKey = `gestao-integrada-data-corrupt-${Date.now()}`
       localStorage.setItem(corruptKey, raw)

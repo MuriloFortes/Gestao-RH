@@ -79,13 +79,13 @@ export function CalendarModule() {
   const prevMonth = () => {
     if (viewDate.month === 0) setViewDate({ year: viewDate.year - 1, month: 11 })
     else setViewDate({ year: viewDate.year, month: viewDate.month - 1 })
-    setSelectedDate(null!)
+    setSelectedDate('')
   }
 
   const nextMonth = () => {
     if (viewDate.month === 11) setViewDate({ year: viewDate.year + 1, month: 0 })
     else setViewDate({ year: viewDate.year, month: viewDate.month + 1 })
-    setSelectedDate(null!)
+    setSelectedDate('')
   }
 
   const toggleType = (type: string) => {
