@@ -13,6 +13,7 @@ import {
 import type { Benefit, Employee } from '@/types'
 import { useScopedData } from '@/context/DataContext'
 import { exportRHExcel } from '@/services/exportService'
+import { exportRHPDF } from '@/services/pdfService'
 import { CompanyBadge } from '@/components/common/CompanySelector'
 import {
   getBenefitStats,
@@ -283,10 +284,16 @@ export function RHBenefitsModule() {
           <h2 className="text-2xl font-bold tracking-tight">RH — Benefícios</h2>
           <p className="text-muted-foreground">Colaboradores, benefícios e histórico de alterações</p>
         </div>
-        <Button variant="outline" onClick={() => exportRHExcel(data, companyFilter)}>
-          <Download className="mr-2 h-4 w-4" />
-          Exportar Excel
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => exportRHExcel(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar Excel
+          </Button>
+          <Button variant="outline" onClick={() => exportRHPDF(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar PDF
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-4">

@@ -15,6 +15,7 @@ import {
 import type { InventoryCategory, InventoryItem, StockMovementType } from '@/types'
 import { useScopedData } from '@/context/DataContext'
 import { exportInventoryExcel } from '@/services/exportService'
+import { exportInventoryPDF } from '@/services/pdfService'
 import { CompanyBadge } from '@/components/common/CompanySelector'
 import {
   INVENTORY_CATEGORY_LABELS,
@@ -242,6 +243,10 @@ export function InventoryModule() {
           <Button variant="outline" onClick={() => exportInventoryExcel(data, companyFilter)}>
             <Download className="mr-2 h-4 w-4" />
             Exportar Excel
+          </Button>
+          <Button variant="outline" onClick={() => exportInventoryPDF(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar PDF
           </Button>
           <Button
             onClick={() => {

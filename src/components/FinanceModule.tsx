@@ -14,6 +14,7 @@ import {
 import type { Transaction, TransactionStatus, TransactionType } from '@/types'
 import { useScopedData } from '@/context/DataContext'
 import { exportTransactionsExcel } from '@/services/exportService'
+import { exportTransactionsPDF } from '@/services/pdfService'
 import { getUniqueSuppliers } from '@/services/financeService'
 import { CompanyBadge } from '@/components/common/CompanySelector'
 import { getOverdueDays, isOverdue, todayISO } from '@/utils/dateUtils'
@@ -276,6 +277,10 @@ export function FinanceModule() {
           <Button variant="outline" onClick={() => exportTransactionsExcel(data, companyFilter)}>
             <Download className="mr-2 h-4 w-4" />
             Exportar Excel
+          </Button>
+          <Button variant="outline" onClick={() => exportTransactionsPDF(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar PDF
           </Button>
           <Button variant="outline" onClick={() => setImportOpen(true)}>
             <FileSpreadsheet className="mr-2 h-4 w-4" />

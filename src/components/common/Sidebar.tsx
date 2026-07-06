@@ -5,6 +5,7 @@ import {
   Warehouse,
   Users,
   Stethoscope,
+  Calendar,
   Settings,
   Building2,
   Menu,
@@ -13,6 +14,7 @@ import {
 import { cn } from '@/lib/utils'
 import type { NavItem } from '@/types'
 import { Button } from '@/components/ui/button'
+import { CompanySelector } from '@/components/common/CompanySelector'
 
 interface SidebarProps {
   active: NavItem
@@ -28,6 +30,7 @@ const navItems: { id: NavItem; label: string; icon: typeof LayoutDashboard }[] =
   { id: 'inventory', label: 'Estoque de Insumos', icon: Warehouse },
   { id: 'rh-benefits', label: 'RH - Benefícios', icon: Users },
   { id: 'rh-exams', label: 'RH - Exames', icon: Stethoscope },
+  { id: 'calendar', label: 'Calendário', icon: Calendar },
   { id: 'settings', label: 'Configurações', icon: Settings },
 ]
 
@@ -51,6 +54,11 @@ export function Sidebar({ active, onNavigate, mobileOpen, onMobileClose }: Sideb
         >
           <X className="h-5 w-5" />
         </Button>
+      </div>
+
+      <div className="border-b border-border px-4 py-3">
+        <p className="mb-1.5 text-xs font-medium text-muted-foreground">EMPRESA</p>
+        <CompanySelector />
       </div>
 
       <nav className="flex-1 space-y-1 p-4">

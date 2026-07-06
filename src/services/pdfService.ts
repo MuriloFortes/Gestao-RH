@@ -1,0 +1,259 @@
+import { jsPDF } from 'jspdf'
+import type { AppData } from '@/types'
+import { getCompanyName } from '@/services/companyService'
+import { formatCurrency } from '@/utils/formatters'
+
+function addHeader(doc: jsPDF, title: string, subtitle: string) {
+  doc.setFontSize(18)
+  doc.text(title, 14, 20)
+  doc.setFontSize(10)
+  doc.setTextColor(100)
+  doc.text(subtitle, 14, 28)
+  doc.setTextColor(0)
+}
+
+function addFooter(doc: jsPDF) {
+  const pageCount = doc.getNumberOfPages()
+  doc.setFontSize(8)
+  doc.setTextColor(180)
+  for (let i = 1; i <= pageCount; i++) {
+    doc.setPage(i)
+    doc.text(
+      `Página ${i} de ${pageCount} — Gerado em ${new Date().toLocaleString('pt-BR')}`,
+      14,
+      doc.internal.pageSize.height - 10,
+    )
+  }
+  doc.setTextColor(0)
+}
+
+function autoTable(doc: jsPDF, options: Record<string, unknown>) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ;(doc as any).autoTable(options)
+}
+
+function lastAutoTableY(doc: jsPDF): number {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (doc as any).lastAutoTable.finalY
+}
+
+export function exportDashboardPDF(data: AppData, filter: string = 'all'): void {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  addHeader(doc, 'Dashboard Consolidado', `Visão geral — ${new Date().toLocaleDateString('pt-BR')}`)
+
+  let y = 36
+
+  const summaryRows: [string, string][] = [
+    ['Total de transações', String(data.transactions.length)],
+    ['A pagar (pendente)', formatCurrency(
+      data.transactions.filter((t) => t.type === 'pagar' && t.status === 'pendente')
+        .reduce((s, t) => s + t.value, 0),
+    )],
+    ['A receber (pendente)', formatCurrency(
+      data.transactions.filter((t) => t.type === 'receber' && t.status === 'pendente')
+        .reduce((s, t) => s + t.value, 0),
+    )],
+    ['Necessidades de compra', String(data.purchaseNeeds.length)],
+    ['Cotações ativas', String(data.quotes.length)],
+    ['Itens em estoque', String(data.inventoryItems.length)],
+    ['Colaboradores ativos', String(data.employees.filter((e) => e.status === 'ativo').length)],
+    ['Exames agendados', String(data.exams.filter((e) => e.status === 'agendado').length)],
+  ]
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Indicador', 'Valor']],
+    body: summaryRows,
+    theme: 'striped',
+    styles: { fontSize: 10 },
+    headStyles: { fillColor: [37, 99, 235] },
+  })
+
+  y = lastAutoTableY(doc) + 10
+
+  const txRows = data.transactions
+    .filter((t) => filter === 'all' || t.companyId === filter)
+    .map((t) => [
+      t.description,
+      t.type === 'pagar' ? 'Pagar' : 'Receber',
+      formatCurrency(t.value),
+      t.dueDate,
+      t.supplierOrClient,
+      t.status,
+    ])
+
+  if (txRows.length > 0) {
+    doc.setFontSize(14)
+    doc.text('Contas a Pagar/Receber', 14, y)
+    y += 6
+    autoTable(doc, {
+      startY: y,
+      head: [['Descrição', 'Tipo', 'Valor', 'Vencimento', 'Fornecedor', 'Status']],
+      body: txRows.slice(0, 50),
+      theme: 'striped',
+      styles: { fontSize: 9 },
+      headStyles: { fillColor: [37, 99, 235] },
+    })
+    y = lastAutoTableY(doc) + 10
+  }
+
+  const invRows = data.inventoryItems
+    .filter((i) => filter === 'all' || i.companyId === filter)
+    .map((i) => [i.name, String(i.currentQuantity), String(i.minimumQuantity), i.unit, i.location ?? '-'])
+
+  if (invRows.length > 0) {
+    doc.setFontSize(14)
+    doc.text('Estoque', 14, y)
+    y += 6
+    autoTable(doc, {
+      startY: y,
+      head: [['Item', 'Qtd.', 'Mín.', 'Un.', 'Local']],
+      body: invRows,
+      theme: 'striped',
+      styles: { fontSize: 9 },
+      headStyles: { fillColor: [37, 99, 235] },
+    })
+    y = lastAutoTableY(doc) + 10
+  }
+
+  const empRows = data.employees
+    .filter((e) => filter === 'all' || e.companyId === filter)
+    .map((e) => [e.name, e.role, e.status, e.email ?? '-'])
+
+  if (empRows.length > 0) {
+    doc.setFontSize(14)
+    doc.text('Colaboradores', 14, y)
+    y += 6
+    autoTable(doc, {
+      startY: y,
+      head: [['Nome', 'Cargo', 'Status', 'E-mail']],
+      body: empRows,
+      theme: 'striped',
+      styles: { fontSize: 9 },
+      headStyles: { fillColor: [37, 99, 235] },
+    })
+  }
+
+  addFooter(doc)
+  doc.save(`dashboard-${new Date().toISOString().split('T')[0]}.pdf`)
+}
+
+export function exportTransactionsPDF(data: AppData, companyFilter: string = 'all'): void {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  const companyLabel = companyFilter === 'all' ? 'Todas as empresas' : getCompanyName(data.companies, companyFilter)
+  addHeader(doc, 'Contas a Pagar/Receber', companyLabel)
+
+  const rows = data.transactions
+    .filter((t) => companyFilter === 'all' || t.companyId === companyFilter)
+    .map((t) => [
+      t.description,
+      t.type === 'pagar' ? 'Pagar' : 'Receber',
+      formatCurrency(t.value),
+      t.dueDate,
+      t.paymentDate ?? '-',
+      t.supplierOrClient,
+      t.status,
+    ])
+
+  autoTable(doc, {
+    startY: 36,
+    head: [['Descrição', 'Tipo', 'Valor', 'Vencimento', 'Pagamento', 'Fornecedor', 'Status']],
+    body: rows,
+    theme: 'striped',
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [37, 99, 235] },
+  })
+
+  addFooter(doc)
+  doc.save(`contas-${new Date().toISOString().split('T')[0]}.pdf`)
+}
+
+export function exportPurchasesPDF(data: AppData, companyFilter: string = 'all'): void {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  const companyLabel = companyFilter === 'all' ? 'Todas as empresas' : getCompanyName(data.companies, companyFilter)
+  addHeader(doc, 'Compras e Fornecedores', companyLabel)
+
+  const needRows = data.purchaseNeeds
+    .filter((p) => companyFilter === 'all' || p.companyId === companyFilter)
+    .map((p) => [p.productName, p.category, String(p.quantity), p.unit, p.status])
+
+  doc.setFontSize(14)
+  doc.text('Necessidades', 14, 36)
+  autoTable(doc, {
+    startY: 42,
+    head: [['Produto', 'Categoria', 'Qtd.', 'Un.', 'Status']],
+    body: needRows,
+    theme: 'striped',
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [37, 99, 235] },
+  })
+
+  let y = lastAutoTableY(doc) + 10
+  const quoteRows = data.quotes
+    .filter((q) => companyFilter === 'all' || q.companyId === companyFilter)
+    .map((q) => {
+      const product = data.purchaseNeeds.find((p) => p.id === q.productId)
+      return [product?.productName ?? '-', q.supplier, formatCurrency(q.unitPrice), String(q.quotedQuantity), formatCurrency(q.unitPrice * q.quotedQuantity), q.validityDate]
+    })
+
+  if (quoteRows.length > 0) {
+    doc.setFontSize(14)
+    doc.text('Cotações', 14, y)
+    y += 6
+    autoTable(doc, {
+      startY: y,
+      head: [['Produto', 'Fornecedor', 'Unit.', 'Qtd.', 'Total', 'Validade']],
+      body: quoteRows,
+      theme: 'striped',
+      styles: { fontSize: 9 },
+      headStyles: { fillColor: [37, 99, 235] },
+    })
+  }
+
+  addFooter(doc)
+  doc.save(`compras-${new Date().toISOString().split('T')[0]}.pdf`)
+}
+
+export function exportInventoryPDF(data: AppData, companyFilter: string = 'all'): void {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  const companyLabel = companyFilter === 'all' ? 'Todas as empresas' : getCompanyName(data.companies, companyFilter)
+  addHeader(doc, 'Controle de Estoque', companyLabel)
+
+  const rows = data.inventoryItems
+    .filter((i) => companyFilter === 'all' || i.companyId === companyFilter)
+    .map((i) => [i.name, i.category, String(i.currentQuantity), String(i.minimumQuantity), i.unit, i.location ?? '-'])
+
+  autoTable(doc, {
+    startY: 36,
+    head: [['Item', 'Categoria', 'Qtd.', 'Mín.', 'Un.', 'Local']],
+    body: rows,
+    theme: 'striped',
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [37, 99, 235] },
+  })
+
+  addFooter(doc)
+  doc.save(`estoque-${new Date().toISOString().split('T')[0]}.pdf`)
+}
+
+export function exportRHPDF(data: AppData, companyFilter: string = 'all'): void {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  const companyLabel = companyFilter === 'all' ? 'Todas as empresas' : getCompanyName(data.companies, companyFilter)
+  addHeader(doc, 'RH — Colaboradores e Benefícios', companyLabel)
+
+  const empRows = data.employees
+    .filter((e) => companyFilter === 'all' || e.companyId === companyFilter)
+    .map((e) => [e.name, e.role, e.admissionDate, e.status, e.email ?? '-'])
+
+  autoTable(doc, {
+    startY: 36,
+    head: [['Nome', 'Cargo', 'Admissão', 'Status', 'E-mail']],
+    body: empRows,
+    theme: 'striped',
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [37, 99, 235] },
+  })
+
+  addFooter(doc)
+  doc.save(`rh-${new Date().toISOString().split('T')[0]}.pdf`)
+}

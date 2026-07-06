@@ -17,6 +17,7 @@ import {
 import type { PurchaseCategory, PurchaseNeed, PurchaseStatus, Quote } from '@/types'
 import { useScopedData } from '@/context/DataContext'
 import { exportPurchasesExcel } from '@/services/exportService'
+import { exportPurchasesPDF } from '@/services/pdfService'
 import { CompanyBadge } from '@/components/common/CompanySelector'
 import {
   CATEGORY_LABELS,
@@ -371,10 +372,16 @@ export function PurchasesModule() {
             Necessidades, cotações comparativas e controle de entregas
           </p>
         </div>
-        <Button variant="outline" onClick={() => exportPurchasesExcel(data, companyFilter)}>
-          <Download className="mr-2 h-4 w-4" />
-          Exportar Excel
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => exportPurchasesExcel(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar Excel
+          </Button>
+          <Button variant="outline" onClick={() => exportPurchasesPDF(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar PDF
+          </Button>
+        </div>
       </div>
 
       {/* Summary cards */}

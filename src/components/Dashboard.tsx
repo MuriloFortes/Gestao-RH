@@ -5,9 +5,11 @@ import {
   ArrowUpRight,
   Calendar,
   Package,
+  ShoppingCart,
   Stethoscope,
   TrendingDown,
   TrendingUp,
+  Users,
   Wallet,
   Warehouse,
 } from 'lucide-react'
@@ -15,7 +17,10 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  Cell,
   Legend,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -27,11 +32,15 @@ import { getDashboardStats } from '@/services/dataService'
 import { getStockLevel } from '@/services/inventoryService'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { formatCurrency, formatDate, formatShortDate } from '@/utils/formatters'
 import { getOverdueDays, daysAgo, todayISO } from '@/utils/dateUtils'
+import { exportDashboardPDF } from '@/services/pdfService'
 import { cn } from '@/lib/utils'
 import { parseISO, eachDayOfInterval, format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+
+const PIE_COLORS = ['#22c55e', '#ef4444', '#eab308', '#3b82f6', '#a855f7', '#ec4899', '#14b8a6']
 
 interface StatCardProps {
   title: string
@@ -145,13 +154,64 @@ export function Dashboard() {
     [scoped.exams],
   )
 
+  const categoryData = useMemo(() => {
+    const map = new Map<string, { name: string; value: number; color: string }>()
+    scoped.transactions
+      .filter((t) => t.status === 'pendente')
+      .forEach((t) => {
+        const key = t.type === 'pagar' ? 'A Pagar' : 'A Receber'
+        const existing = map.get(key) ?? { name: key, value: 0, color: key === 'A Pagar' ? '#ef4444' : '#22c55e' }
+        existing.value += t.value
+        map.set(key, existing)
+      })
+    const topSuppliers = [...scoped.transactions
+      .filter((t) => t.status === 'pendente')
+      .reduce((m, t) => {
+        const existing = m.get(t.supplierOrClient) ?? 0
+        m.set(t.supplierOrClient, existing + t.value)
+        return m
+      }, new Map<string, number>())
+    ]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+    topSuppliers.forEach(([name, value], i) => {
+      const key = `supplier:${name}`
+      if (!map.has(key)) {
+        map.set(key, { name, value, color: PIE_COLORS[(i + 2) % PIE_COLORS.length] })
+      }
+    })
+    return [...map.values()]
+  }, [scoped.transactions])
+
+  const topPendingExpenses = useMemo(() =>
+    scoped.transactions
+      .filter((t) => t.type === 'pagar' && t.status === 'pendente')
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 5),
+    [scoped.transactions],
+  )
+
+  const moduleStats = useMemo(() => ({
+    employees: scoped.employees.filter((e) => e.status === 'ativo').length,
+    inventoryItems: scoped.inventoryItems.length,
+    purchaseNeeds: scoped.purchaseNeeds.filter((p) => p.status !== 'entregue').length,
+    exams: scoped.exams.filter((e) => e.status === 'agendado').length,
+  }), [scoped])
+
+  const stockValue = useMemo(() => 0, [])
+
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">Dashboard</h2>
-        <p className="text-muted-foreground">
-          Visão consolidada de finanças, compras, estoque e RH
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Dashboard</h2>
+          <p className="text-muted-foreground">
+            Visão consolidada de finanças, compras, estoque e RH
+          </p>
+        </div>
+        <Button variant="outline" onClick={() => exportDashboardPDF(data, companyFilter)}>
+          Exportar PDF
+        </Button>
       </div>
 
       {/* Alert banners */}
@@ -186,6 +246,45 @@ export function Dashboard() {
           </div>
         </div>
       )}
+
+      {/* Module summary row */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardDescription>Colaboradores ativos</CardDescription>
+            <Users className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardTitle className="px-6 pb-4 text-2xl">{moduleStats.employees}</CardTitle>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardDescription>Itens em estoque</CardDescription>
+            <Warehouse className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardTitle className="px-6 pb-4 text-2xl">
+            {moduleStats.inventoryItems}
+            {stockValue > 0 && (
+              <span className="ml-2 text-sm font-normal text-muted-foreground">
+                ({formatCurrency(stockValue)})
+              </span>
+            )}
+          </CardTitle>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardDescription>Compras abertas</CardDescription>
+            <ShoppingCart className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardTitle className="px-6 pb-4 text-2xl">{moduleStats.purchaseNeeds}</CardTitle>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardDescription>Exames agendados</CardDescription>
+            <Stethoscope className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardTitle className="px-6 pb-4 text-2xl">{moduleStats.exams}</CardTitle>
+        </Card>
+      </div>
 
       {/* Main widgets grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -391,6 +490,108 @@ export function Dashboard() {
                   />
                 </AreaChart>
               </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Charts + Top expenses */}
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Distribuição Financeira</CardTitle>
+            <CardDescription>Saldo a pagar vs a receber</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="h-[220px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={categoryData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={55}
+                    outerRadius={85}
+                    paddingAngle={3}
+                  >
+                    {categoryData.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(value) => formatCurrency(Number(value ?? 0))}
+                    contentStyle={{
+                      backgroundColor: 'var(--color-card)',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: '8px',
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="mt-2 space-y-1">
+              {categoryData.map((entry) => (
+                <div key={entry.name} className="flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: entry.color }} />
+                    {entry.name}
+                  </span>
+                  <span className="font-medium">{formatCurrency(entry.value)}</span>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Maiores Despesas Pendentes</CardTitle>
+            <CardDescription>Top 5 contas a pagar</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {topPendingExpenses.map((t, i) => (
+                <div key={t.id} className="flex items-center justify-between border-b border-border/50 pb-2 last:border-0">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">
+                      <span className="mr-1.5 text-muted-foreground">#{i + 1}</span>
+                      {t.description}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{t.supplierOrClient}</p>
+                  </div>
+                  <div className="ml-3 text-right">
+                    <p className="text-sm font-semibold text-destructive">{formatCurrency(t.value)}</p>
+                    <Badge variant={getOverdueDays(t.dueDate, t.status) > 0 ? 'destructive' : 'warning'} className="text-[10px]">
+                      {formatShortDate(t.dueDate)}
+                    </Badge>
+                  </div>
+                </div>
+              ))}
+              {topPendingExpenses.length === 0 && (
+                <p className="py-4 text-center text-sm text-muted-foreground">Nenhuma despesa pendente</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="xl:col-span-1">
+          <CardHeader>
+            <CardTitle className="text-base">Resumo por Fornecedor</CardTitle>
+            <CardDescription>Top fornecedores por valor pendente</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {categoryData.filter((d) => d.name !== 'A Pagar' && d.name !== 'A Receber').slice(0, 6).map((entry) => (
+                <div key={entry.name} className="flex items-center justify-between text-sm">
+                  <span className="truncate">{entry.name}</span>
+                  <span className="ml-2 shrink-0 font-medium">{formatCurrency(entry.value)}</span>
+                </div>
+              ))}
+              {categoryData.filter((d) => d.name !== 'A Pagar' && d.name !== 'A Receber').length === 0 && (
+                <p className="py-4 text-center text-sm text-muted-foreground">Sem dados</p>
+              )}
             </div>
           </CardContent>
         </Card>
