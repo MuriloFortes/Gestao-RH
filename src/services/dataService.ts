@@ -13,6 +13,8 @@ import {
 import { parseISO, isBefore, startOfDay, addDays } from 'date-fns'
 import { STORAGE_KEY } from '@/services/storageService'
 
+const notifCache = new WeakMap<AppData, Map<string, AppNotification[]>>()
+
 function createSeedData(): AppData {
   const today = todayISO()
   const yesterday = daysAgo(1)
@@ -400,6 +402,9 @@ export function getInitialData(): AppData {
 }
 
 export function computeNotifications(data: AppData, companyFilter: CompanyFilter = 'all'): AppNotification[] {
+  const cached = notifCache.get(data)?.get(companyFilter)
+  if (cached) return cached
+
   const scoped = filterAppDataByCompany(data, companyFilter)
   const notifications: AppNotification[] = []
   const now = new Date().toISOString()
@@ -490,6 +495,10 @@ export function computeNotifications(data: AppData, companyFilter: CompanyFilter
       ignored: false,
     })
   })
+
+  const cacheEntry = notifCache.get(data) ?? new Map()
+  cacheEntry.set(companyFilter, notifications)
+  notifCache.set(data, cacheEntry)
 
   return notifications
 }

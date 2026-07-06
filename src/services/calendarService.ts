@@ -19,6 +19,9 @@ export function getCalendarEvents(data: AppData, companyFilter: string): Calenda
 
   const filterCompany = (cid?: string) => companyFilter === 'all' || cid === companyFilter || !cid
 
+  const purchaseMap = new Map(data.purchaseNeeds.map((p) => [p.id, p]))
+  const inventoryMap = new Map(data.inventoryItems.map((i) => [i.id, i]))
+
   for (const t of data.transactions) {
     if (!filterCompany(t.companyId)) continue
     if (t.status === 'pendente') {
@@ -84,7 +87,7 @@ export function getCalendarEvents(data: AppData, companyFilter: string): Calenda
 
   for (const q of data.quotes) {
     if (!filterCompany(q.companyId)) continue
-    const product = data.purchaseNeeds.find((p) => p.id === q.productId)
+    const product = purchaseMap.get(q.productId)
     const productName = product?.productName ?? 'Produto'
     if (q.expectedDeliveryDate) {
       events.push({
@@ -112,7 +115,7 @@ export function getCalendarEvents(data: AppData, companyFilter: string): Calenda
 
   for (const sm of data.stockMovements) {
     if (!filterCompany(sm.companyId)) continue
-    const item = data.inventoryItems.find((i) => i.id === sm.itemId)
+    const item = inventoryMap.get(sm.itemId)
     events.push({
       id: `stock-${sm.id}`,
       date: sm.date,
