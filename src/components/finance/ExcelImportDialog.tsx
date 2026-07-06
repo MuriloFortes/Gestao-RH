@@ -33,6 +33,7 @@ interface ExcelImportDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   companyId: string
+  companyNameToId?: Map<string, string>
   onImport: (transactions: Transaction[], mode: 'replace' | 'append') => void
 }
 
@@ -40,6 +41,7 @@ export function ExcelImportDialog({
   open,
   onOpenChange,
   companyId,
+  companyNameToId,
   onImport,
 }: ExcelImportDialogProps) {
   const fileRef = useRef<HTMLInputElement>(null)
@@ -93,7 +95,7 @@ export function ExcelImportDialog({
       notifyError('Nenhum dado para importar')
       return
     }
-    const transactions = rowsToTransactions(preview, companyId)
+    const transactions = rowsToTransactions(preview, companyId, companyNameToId)
     onImport(transactions, mode)
     notifySuccess(`${transactions.length} transação(ões) importada(s)`)
     handleClose(false)
@@ -108,8 +110,8 @@ export function ExcelImportDialog({
             Importar Planilha Excel
           </DialogTitle>
           <DialogDescription>
-            Colunas esperadas: Tipo, Descrição, Fornecedor/Cliente, Valor, Data Vencimento, Data
-            Pagamento (opcional), Status (opcional)
+            Colunas esperadas: Empresa, Tipo, Descrição, Fornecedor/Cliente, Valor, Data Vencimento,
+            Data Pagamento (opcional), Status (opcional)
           </DialogDescription>
         </DialogHeader>
 
@@ -176,6 +178,7 @@ export function ExcelImportDialog({
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 bg-muted">
                     <tr>
+                      <th className="px-3 py-2 text-left font-medium">Empresa</th>
                       <th className="px-3 py-2 text-left font-medium">Tipo</th>
                       <th className="px-3 py-2 text-left font-medium">Descrição</th>
                       <th className="px-3 py-2 text-left font-medium">Fornecedor</th>
@@ -186,6 +189,7 @@ export function ExcelImportDialog({
                   <tbody>
                     {preview.map((row, i) => (
                       <tr key={i} className="border-t border-border">
+                        <td className="px-3 py-2">{row.empresa || '-'}</td>
                         <td className="px-3 py-2 capitalize">{row.tipo}</td>
                         <td className="max-w-[140px] truncate px-3 py-2">{row.descricao}</td>
                         <td className="max-w-[120px] truncate px-3 py-2">{row.fornecedorCliente}</td>

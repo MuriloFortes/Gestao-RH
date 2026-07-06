@@ -81,6 +81,10 @@ export function FinanceModule() {
   const [editing, setEditing] = useState<Transaction | null>(null)
 
   const suppliers = useMemo(() => getUniqueSuppliers(scoped.transactions), [scoped.transactions])
+  const companyNameToId = useMemo(
+    () => new Map(data.companies.map((c) => [c.name, c.id])),
+    [data.companies],
+  )
 
   const filtered = useMemo(() => {
     let list = [...scoped.transactions]
@@ -461,6 +465,7 @@ export function FinanceModule() {
         open={importOpen}
         onOpenChange={setImportOpen}
         companyId={resolveCompanyId()}
+        companyNameToId={companyNameToId}
         onImport={handleImport}
       />
     </div>

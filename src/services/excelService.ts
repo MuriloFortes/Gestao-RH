@@ -3,6 +3,7 @@ import type { Transaction, TransactionStatus, TransactionType } from '@/types'
 import { generateId } from '@/lib/utils'
 
 export interface ExcelImportRow {
+  empresa?: string
   tipo: string
   descricao: string
   fornecedorCliente: string
@@ -18,6 +19,7 @@ export interface ExcelImportPreview {
 }
 
 const EXPECTED_HEADERS = [
+  'Empresa',
   'Tipo',
   'Descrição',
   'Fornecedor/Cliente',
@@ -30,15 +32,27 @@ const EXPECTED_HEADERS = [
 export function generateSampleSpreadsheet(): void {
   const data = [
     EXPECTED_HEADERS,
-    ['Pagar', 'Conta de água', 'Sabesp', 180.5, '2025-07-01', '', 'Pendente'],
-    ['Receber', 'Serviço mensal', 'Cliente XYZ', 3500, '2025-07-05', '', 'Pendente'],
-    ['Pagar', 'Material de escritório', 'Papelaria Central', 450, '2025-07-10', '2025-07-08', 'Pago'],
+    ['Empresa Principal', 'Pagar', 'Conta de água', 'Sabesp', 180.5, '2025-07-01', '', 'Pendente'],
+    ['Empresa Principal', 'Receber', 'Serviço mensal', 'Cliente XYZ', 3500, '2025-07-05', '', 'Pendente'],
+    ['Empresa Beta', 'Pagar', 'Material de escritório', 'Papelaria Central', 450, '2025-07-10', '2025-07-08', 'Pago'],
   ]
 
   const ws = XLSX.utils.aoa_to_sheet(data)
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Contas')
-  XLSX.writeFile(wb, 'exemplo-contas.xlsx')
+  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'binary' })
+  const buf = new ArrayBuffer(wbout.length)
+  const view = new Uint8Array(buf)
+  for (let i = 0; i < wbout.length; i++) view[i] = wbout.charCodeAt(i) & 0xFF
+  const blob = new Blob([buf], { type: 'application/octet-stream' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'exemplo-contas.xlsx'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
 }
 
 function normalizeType(value: string): TransactionType | null {
@@ -74,8 +88,9 @@ function parseExcelDate(value: unknown): string | null {
 }
 
 export async function parseTransactionsExcel(file: File): Promise<ExcelImportPreview> {
+  if (file.size > 10 * 1024 * 1024) throw new Error('Arquivo muito grande (max 10MB)')
   const buffer = await file.arrayBuffer()
-  const workbook = XLSX.read(buffer, { type: 'array' })
+  const workbook = XLSX.read(buffer, { type: 'array', WTF: true, dense: true, sheetRows: 5000 })
   const sheet = workbook.Sheets[workbook.SheetNames[0]]
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' })
 
@@ -84,6 +99,7 @@ export async function parseTransactionsExcel(file: File): Promise<ExcelImportPre
 
   rows.forEach((row, index) => {
     const rowNum = index + 2
+    const empresa = String(row['Empresa'] ?? row['empresa'] ?? '').trim() || undefined
     const tipo = normalizeType(String(row['Tipo'] ?? row['tipo'] ?? ''))
     const descricao = String(row['Descrição'] ?? row['Descricao'] ?? row['descricao'] ?? '').trim()
     const fornecedor = String(
@@ -113,6 +129,7 @@ export async function parseTransactionsExcel(file: File): Promise<ExcelImportPre
     }
 
     valid.push({
+      empresa,
       tipo,
       descricao,
       fornecedorCliente: fornecedor || 'Não informado',
@@ -126,18 +143,21 @@ export async function parseTransactionsExcel(file: File): Promise<ExcelImportPre
   return { valid, errors }
 }
 
-export function rowsToTransactions(rows: ExcelImportRow[], companyId: string): Transaction[] {
+export function rowsToTransactions(rows: ExcelImportRow[], companyId: string, companyNameToId?: Map<string, string>): Transaction[] {
   const now = new Date().toISOString()
-  return rows.map((row) => ({
-    id: generateId(),
-    companyId,
-    description: row.descricao,
-    type: row.tipo as TransactionType,
-    value: row.valor,
-    dueDate: row.dataVencimento,
-    paymentDate: row.dataPagamento,
-    status: normalizeStatus(row.status, row.dataPagamento),
-    supplierOrClient: row.fornecedorCliente,
-    createdAt: now,
-  }))
+  return rows.map((row) => {
+    const cid = (row.empresa && companyNameToId?.get(row.empresa)) ?? companyId
+    return {
+      id: generateId(),
+      companyId: cid,
+      description: row.descricao,
+      type: row.tipo as TransactionType,
+      value: row.valor,
+      dueDate: row.dataVencimento,
+      paymentDate: row.dataPagamento,
+      status: normalizeStatus(row.status, row.dataPagamento),
+      supplierOrClient: row.fornecedorCliente,
+      createdAt: now,
+    }
+  })
 }

@@ -6,7 +6,19 @@ import { INVENTORY_CATEGORY_LABELS, STOCK_LEVEL_LABELS, getStockLevel } from '@/
 import { EXAM_STATUS_LABELS, EXAM_TYPE_LABELS } from '@/services/rhService'
 
 function downloadWorkbook(wb: XLSX.WorkBook, filename: string): void {
-  XLSX.writeFile(wb, filename)
+  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'binary' })
+  const buf = new ArrayBuffer(wbout.length)
+  const view = new Uint8Array(buf)
+  for (let i = 0; i < wbout.length; i++) view[i] = wbout.charCodeAt(i) & 0xFF
+  const blob = new Blob([buf], { type: 'application/octet-stream' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
 }
 
 function companyLabel(companies: Company[], id: string): string {
@@ -178,8 +190,7 @@ export function exportConsolidatedExcel(data: AppData, companyFilter: string = '
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), 'Resumo por Empresa')
 
-  exportTransactionsExcel(data, filter)
-  // Also build full workbook
+  // Build full workbook
   const txRows = data.transactions
     .filter((t) => filter === 'all' || t.companyId === filter)
     .map((t) => ({

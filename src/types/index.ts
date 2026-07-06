@@ -76,7 +76,7 @@ export interface Benefit {
   id: string
   companyId: string
   employeeId: string
-  type: string
+  type: 'Vale alimentação' | 'Vale refeição' | 'Vale transporte' | 'Plano saúde' | 'Plano odontológico' | 'Seguro de vida' | 'Participação nos lucros' | 'Bonificação' | string
   valueOrDescription: string
   inclusionDate: string
   exclusionDate?: string
@@ -181,6 +181,19 @@ export interface AppData {
   initialized: boolean
 }
 
+export type CalendarEventType = 'pagamento' | 'recebimento' | 'exame' | 'entrega' | 'cotacao' | 'movimento_estoque' | 'vencimento_beneficio'
+
+export interface CalendarEvent {
+  id: string
+  date: string
+  type: CalendarEventType
+  title: string
+  description: string
+  status: string
+  entityId: string
+  companyId?: string
+}
+
 export type NavItem =
   | 'dashboard'
   | 'finance'
@@ -188,6 +201,7 @@ export type NavItem =
   | 'inventory'
   | 'rh-benefits'
   | 'rh-exams'
+  | 'calendar'
   | 'settings'
 
 /** Entidade com vínculo a empresa — usado em filtros genéricos */
