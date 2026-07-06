@@ -28,6 +28,7 @@ import {
 } from '@/services/inventoryService'
 import { formatDate } from '@/utils/formatters'
 import { notifyInfo, notifySuccess } from '@/services/notificationService'
+import { toast } from 'sonner'
 import { InventoryItemFormDialog } from '@/components/inventory/InventoryItemFormDialog'
 import { StockMovementDialog } from '@/components/inventory/StockMovementDialog'
 import { Button } from '@/components/ui/button'
@@ -42,6 +43,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Pagination } from '@/components/ui/pagination'
 import { cn } from '@/lib/utils'
 
 const stockLevelVariant: Record<string, 'success' | 'warning' | 'destructive'> = {
@@ -76,6 +79,8 @@ export function InventoryModule() {
   const [movementItem, setMovementItem] = useState<InventoryItem | null>(null)
   const [movementDefaultType, setMovementDefaultType] = useState<StockMovementType>('saida')
   const [historyItemId, setHistoryItemId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
 
   const stats = useMemo(() => getInventoryStats(scoped.inventoryItems), [scoped.inventoryItems])
 
@@ -100,6 +105,15 @@ export function InventoryModule() {
       return true
     })
   }, [scoped.inventoryItems, search, categoryFilter, levelFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / 20))
+  const paginatedItems = useMemo(
+    () => filteredItems.slice((page - 1) * 20, page * 20),
+    [filteredItems, page],
+  )
+
+  const prevFilterKey = useMemo(() => JSON.stringify({ search, categoryFilter, levelFilter }), [search, categoryFilter, levelFilter])
+  useMemo(() => { setPage(1) }, [prevFilterKey])
 
   const recentMovements = useMemo(
     () =>
@@ -130,15 +144,31 @@ export function InventoryModule() {
   }
 
   const handleDeleteItem = (id: string) => {
-    if (!window.confirm('Excluir este item do estoque? O histórico de movimentações também será removido.')) {
-      return
-    }
+    setDeleteTarget(id)
+  }
+
+  const confirmDeleteItem = (id: string) => {
+    const deletedItem = data.inventoryItems.find((i) => i.id === id)
+    const deletedMovements = data.stockMovements.filter((m) => m.itemId === id)
+    if (!deletedItem) return
     setData((prev) => ({
       ...prev,
       inventoryItems: prev.inventoryItems.filter((i) => i.id !== id),
       stockMovements: prev.stockMovements.filter((m) => m.itemId !== id),
     }))
-    notifySuccess('Item excluído')
+    toast('Item excluído', {
+      description: deletedItem.name,
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            inventoryItems: [...prev.inventoryItems, deletedItem],
+            stockMovements: [...prev.stockMovements, ...deletedMovements],
+          }))
+        },
+      },
+    })
   }
 
   const handleMovement = (
@@ -193,6 +223,14 @@ export function InventoryModule() {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={() => setDeleteTarget(null)}
+        title="Excluir item"
+        description="Excluir este item do estoque? O histórico de movimentações também será removido."
+        confirmLabel="Excluir"
+        onConfirm={() => { if (deleteTarget) confirmDeleteItem(deleteTarget) }}
+      />
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Controle de Estoque</h2>
@@ -333,7 +371,7 @@ export function InventoryModule() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {filteredItems.map((item) => {
+            {paginatedItems.map((item) => {
               const level = getStockLevel(item)
               const barWidth = stockBarWidth(item)
               return (
@@ -479,6 +517,7 @@ export function InventoryModule() {
               </CardContent>
             </Card>
           )}
+          <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
         </TabsContent>
 
         <TabsContent value="movements">

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useCallback } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -19,6 +19,7 @@ import { CompanyBadge } from '@/components/common/CompanySelector'
 import { getOverdueDays, isOverdue, todayISO } from '@/utils/dateUtils'
 import { formatCurrency, formatDate } from '@/utils/formatters'
 import { notifySuccess } from '@/services/notificationService'
+import { toast } from 'sonner'
 import { TransactionFormDialog } from '@/components/finance/TransactionFormDialog'
 import { ExcelImportDialog } from '@/components/finance/ExcelImportDialog'
 import { FinanceReports } from '@/components/finance/FinanceReports'
@@ -33,6 +34,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Pagination } from '@/components/ui/pagination'
 import { cn } from '@/lib/utils'
 
 type SortField =
@@ -64,6 +67,8 @@ const defaultFilters: Filters = {
   dateTo: '',
 }
 
+const PAGE_SIZE = 25
+
 export function FinanceModule() {
   const {
     data,
@@ -79,6 +84,9 @@ export function FinanceModule() {
   const [formOpen, setFormOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [editing, setEditing] = useState<Transaction | null>(null)
+  const [page, setPage] = useState(1)
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [markPaidTarget, setMarkPaidTarget] = useState<Transaction | null>(null)
 
   const suppliers = useMemo(() => getUniqueSuppliers(scoped.transactions), [scoped.transactions])
   const companyNameToId = useMemo(
@@ -125,6 +133,16 @@ export function FinanceModule() {
     return list
   }, [scoped.transactions, filters, sortField, sortDir])
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const paginated = useMemo(
+    () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filtered, page],
+  )
+
+  // Reset page when filters change
+  const prevFilterKey = useMemo(() => JSON.stringify(filters), [filters])
+  useMemo(() => { setPage(1) }, [prevFilterKey])
+
   const totals = useMemo(() => {
     const pending = filtered.filter((t) => t.status === 'pendente')
     return {
@@ -162,14 +180,27 @@ export function FinanceModule() {
     notifySuccess(isEdit ? 'Transação atualizada' : 'Transação adicionada')
   }
 
-  const handleDelete = (id: string) => {
-    if (!window.confirm('Excluir esta transação?')) return
+  const handleDelete = useCallback((id: string) => {
+    const deleted = data.transactions.find((t) => t.id === id)
+    if (!deleted) return
     setData((prev) => ({
       ...prev,
       transactions: prev.transactions.filter((t) => t.id !== id),
     }))
-    notifySuccess('Transação excluída')
-  }
+    toast('Transação excluída', {
+      description: deleted.description,
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            transactions: [...prev.transactions, deleted],
+          }))
+          notifySuccess('Exclusão desfeita')
+        },
+      },
+    })
+  }, [data.transactions, setData])
 
   const handleMarkPaid = (transaction: Transaction) => {
     setData((prev) => ({
@@ -214,11 +245,30 @@ export function FinanceModule() {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={() => setDeleteTarget(null)}
+        title="Excluir transação"
+        description="Tem certeza que deseja excluir esta transação?"
+        confirmLabel="Excluir"
+        onConfirm={() => { if (deleteTarget) handleDelete(deleteTarget) }}
+      />
+
+      <ConfirmDialog
+        open={markPaidTarget !== null}
+        onOpenChange={() => setMarkPaidTarget(null)}
+        title="Marcar como pago"
+        description={`Confirmar pagamento de ${markPaidTarget ? formatCurrency(markPaidTarget.value) : ''}?`}
+        confirmLabel="Confirmar"
+        variant="default"
+        onConfirm={() => { if (markPaidTarget) handleMarkPaid(markPaidTarget) }}
+      />
+
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Contas a Pagar/Receber</h2>
           <p className="text-muted-foreground">
-            {filtered.length} transação(ões) · Pendente: {formatCurrency(totals.pagar)} a pagar ·{' '}
+            {filtered.length} transação(ões) · Pendente: {formatCurrency(totals.pagar)} a pagar ·
             {formatCurrency(totals.receber)} a receber
           </p>
         </div>
@@ -367,7 +417,7 @@ export function FinanceModule() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((t) => {
+                {paginated.map((t) => {
                   const overdue = isOverdue(t.dueDate, t.status)
                   return (
                     <tr
@@ -409,7 +459,7 @@ export function FinanceModule() {
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8 text-success"
-                              onClick={() => handleMarkPaid(t)}
+                              onClick={() => setMarkPaidTarget(t)}
                               title="Marcar como pago"
                             >
                               <CheckCircle2 className="h-4 w-4" />
@@ -428,7 +478,7 @@ export function FinanceModule() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-destructive"
-                            onClick={() => handleDelete(t.id)}
+                            onClick={() => setDeleteTarget(t.id)}
                             title="Excluir"
                           >
                             <Trash2 className="h-4 w-4" />
@@ -448,6 +498,7 @@ export function FinanceModule() {
               </tbody>
             </table>
           </div>
+          <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
         </CardContent>
       </Card>
 

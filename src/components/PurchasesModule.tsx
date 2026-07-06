@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react'
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   Download,
   Package,
@@ -30,6 +33,7 @@ import {
 import { isDueToday, todayISO } from '@/utils/dateUtils'
 import { formatCurrency, formatDate } from '@/utils/formatters'
 import { notifyInfo, notifySuccess } from '@/services/notificationService'
+import { toast } from 'sonner'
 import { PurchaseNeedFormDialog } from '@/components/purchases/PurchaseNeedFormDialog'
 import { QuoteFormDialog } from '@/components/purchases/QuoteFormDialog'
 import { Button } from '@/components/ui/button'
@@ -44,6 +48,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { cn } from '@/lib/utils'
 
 const purchaseStatusVariant: Record<
@@ -75,6 +80,10 @@ export function PurchasesModule() {
   const [needSearch, setNeedSearch] = useState('')
   const [needCategory, setNeedCategory] = useState<PurchaseCategory | 'all'>('all')
   const [needStatus, setNeedStatus] = useState<PurchaseStatus | 'all'>('all')
+  const [needSortField, setNeedSortField] = useState<string>('productName')
+  const [needSortDir, setNeedSortDir] = useState<'asc' | 'desc'>('asc')
+  const [quoteSortField, setQuoteSortField] = useState<string>('supplier')
+  const [quoteSortDir, setQuoteSortDir] = useState<'asc' | 'desc'>('asc')
 
   const [quoteProductFilter, setQuoteProductFilter] = useState<string>('all')
   const [quoteSupplierFilter, setQuoteSupplierFilter] = useState<string>('all')
@@ -85,6 +94,9 @@ export function PurchasesModule() {
   const [editingNeed, setEditingNeed] = useState<PurchaseNeed | null>(null)
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null)
   const [defaultProductId, setDefaultProductId] = useState<string>()
+  const [deleteNeedTarget, setDeleteNeedTarget] = useState<string | null>(null)
+  const [deleteQuoteTarget, setDeleteQuoteTarget] = useState<string | null>(null)
+  const [useQuoteTarget, setUseQuoteTarget] = useState<Quote | null>(null)
 
   const suppliers = useMemo(
     () => getUniqueSuppliersFromQuotes(scoped.quotes),
@@ -97,26 +109,40 @@ export function PurchasesModule() {
   }, [scoped.transactions, suppliers])
 
   const filteredNeeds = useMemo(() => {
-    return scoped.purchaseNeeds.filter((n) => {
-      if (needSearch) {
-        const q = needSearch.toLowerCase()
-        if (!n.productName.toLowerCase().includes(q) && !n.notes?.toLowerCase().includes(q)) {
-          return false
+    return scoped.purchaseNeeds
+      .filter((n) => {
+        if (needSearch) {
+          const q = needSearch.toLowerCase()
+          if (!n.productName.toLowerCase().includes(q) && !n.notes?.toLowerCase().includes(q)) {
+            return false
+          }
         }
-      }
-      if (needCategory !== 'all' && n.category !== needCategory) return false
-      if (needStatus !== 'all' && n.status !== needStatus) return false
-      return true
-    })
-  }, [scoped.purchaseNeeds, needSearch, needCategory, needStatus])
+        if (needCategory !== 'all' && n.category !== needCategory) return false
+        if (needStatus !== 'all' && n.status !== needStatus) return false
+        return true
+      })
+      .sort((a, b) => {
+        let cmp = String(a[needSortField as keyof PurchaseNeed] ?? '').localeCompare(
+          String(b[needSortField as keyof PurchaseNeed] ?? ''),
+        )
+        return needSortDir === 'asc' ? cmp : -cmp
+      })
+  }, [scoped.purchaseNeeds, needSearch, needCategory, needStatus, needSortField, needSortDir])
 
   const filteredQuotes = useMemo(() => {
-    return scoped.quotes.filter((q) => {
-      if (quoteProductFilter !== 'all' && q.productId !== quoteProductFilter) return false
-      if (quoteSupplierFilter !== 'all' && q.supplier !== quoteSupplierFilter) return false
-      return true
-    })
-  }, [scoped.quotes, quoteProductFilter, quoteSupplierFilter])
+    return scoped.quotes
+      .filter((q) => {
+        if (quoteProductFilter !== 'all' && q.productId !== quoteProductFilter) return false
+        if (quoteSupplierFilter !== 'all' && q.supplier !== quoteSupplierFilter) return false
+        return true
+      })
+      .sort((a, b) => {
+        let cmp = String(a[quoteSortField as keyof Quote] ?? '').localeCompare(
+          String(b[quoteSortField as keyof Quote] ?? ''),
+        )
+        return quoteSortDir === 'asc' ? cmp : -cmp
+      })
+  }, [scoped.quotes, quoteProductFilter, quoteSupplierFilter, quoteSortField, quoteSortDir])
 
   const comparisonQuotes = useMemo(() => {
     if (!compareProductId || compareProductId === 'none') return []
@@ -134,6 +160,40 @@ export function PurchasesModule() {
   const quoteCountByProduct = (productId: string) =>
     scoped.quotes.filter((q) => q.productId === productId).length
 
+  const toggleNeedSort = (field: string) => {
+    if (needSortField === field) setNeedSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+    else {
+      setNeedSortField(field)
+      setNeedSortDir('asc')
+    }
+  }
+
+  const toggleQuoteSort = (field: string) => {
+    if (quoteSortField === field) setQuoteSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+    else {
+      setQuoteSortField(field)
+      setQuoteSortDir('asc')
+    }
+  }
+
+  const NeedSortIcon = ({ field }: { field: string }) => {
+    if (needSortField !== field) return <ArrowUpDown className="ml-1 inline h-3.5 w-3.5 opacity-40" />
+    return needSortDir === 'asc' ? (
+      <ArrowUp className="ml-1 inline h-3.5 w-3.5" />
+    ) : (
+      <ArrowDown className="ml-1 inline h-3.5 w-3.5" />
+    )
+  }
+
+  const QuoteSortIcon = ({ field }: { field: string }) => {
+    if (quoteSortField !== field) return <ArrowUpDown className="ml-1 inline h-3.5 w-3.5 opacity-40" />
+    return quoteSortDir === 'asc' ? (
+      <ArrowUp className="ml-1 inline h-3.5 w-3.5" />
+    ) : (
+      <ArrowDown className="ml-1 inline h-3.5 w-3.5" />
+    )
+  }
+
   // --- Need CRUD ---
   const handleSaveNeed = (need: PurchaseNeed) => {
     const saved = { ...need, companyId: resolveCompanyId(need.companyId) }
@@ -148,17 +208,7 @@ export function PurchasesModule() {
   }
 
   const handleDeleteNeed = (id: string) => {
-    const hasQuotes = data.quotes.some((q) => q.productId === id)
-    const msg = hasQuotes
-      ? 'Este produto possui cotações. Excluir mesmo assim?'
-      : 'Excluir esta necessidade de compra?'
-    if (!window.confirm(msg)) return
-    setData((prev) => ({
-      ...prev,
-      purchaseNeeds: prev.purchaseNeeds.filter((n) => n.id !== id),
-      quotes: prev.quotes.filter((q) => q.productId !== id),
-    }))
-    notifySuccess('Necessidade excluída')
+    setDeleteNeedTarget(id)
   }
 
   // --- Quote CRUD ---
@@ -181,22 +231,63 @@ export function PurchasesModule() {
     notifySuccess(isEdit ? 'Cotação atualizada' : 'Cotação adicionada')
   }
 
+  const confirmDeleteNeed = (id: string) => {
+    const deletedNeed = data.purchaseNeeds.find((n) => n.id === id)
+    const deletedQuotes = data.quotes.filter((q) => q.productId === id)
+    if (!deletedNeed) return
+    setData((prev) => ({
+      ...prev,
+      purchaseNeeds: prev.purchaseNeeds.filter((n) => n.id !== id),
+      quotes: prev.quotes.filter((q) => q.productId !== id),
+    }))
+    toast('Necessidade excluída', {
+      description: deletedNeed.productName,
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            purchaseNeeds: [...prev.purchaseNeeds, deletedNeed],
+            quotes: [...prev.quotes, ...deletedQuotes],
+          }))
+        },
+      },
+    })
+  }
+
   const handleDeleteQuote = (id: string) => {
-    if (!window.confirm('Excluir esta cotação?')) return
+    setDeleteQuoteTarget(id)
+  }
+
+  const confirmDeleteQuote = (id: string) => {
+    const deleted = data.quotes.find((q) => q.id === id)
+    if (!deleted) return
     setData((prev) => ({
       ...prev,
       quotes: prev.quotes.filter((q) => q.id !== id),
     }))
-    notifySuccess('Cotação excluída')
+    toast('Cotação excluída', {
+      description: deleted.supplier,
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            quotes: [...prev.quotes, deleted],
+          }))
+        },
+      },
+    })
   }
 
   const handleUseQuote = (quote: Quote) => {
+    setUseQuoteTarget(quote)
+  }
+
+  const confirmUseQuote = (quote: Quote) => {
     const product = scoped.purchaseNeeds.find((p) => p.id === quote.productId)
     if (!product) {
       notifyInfo('Produto não encontrado')
-      return
-    }
-    if (!window.confirm(`Criar conta a pagar de ${formatCurrency(getQuoteTotal(quote))} para ${quote.supplier}?`)) {
       return
     }
 
@@ -238,6 +329,41 @@ export function PurchasesModule() {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={deleteNeedTarget !== null}
+        onOpenChange={() => setDeleteNeedTarget(null)}
+        title="Excluir necessidade"
+        description={
+          deleteNeedTarget && data.quotes.some((q) => q.productId === deleteNeedTarget)
+            ? 'Este produto possui cotações. Excluir mesmo assim?'
+            : 'Excluir esta necessidade de compra?'
+        }
+        confirmLabel="Excluir"
+        onConfirm={() => { if (deleteNeedTarget) confirmDeleteNeed(deleteNeedTarget) }}
+      />
+
+      <ConfirmDialog
+        open={deleteQuoteTarget !== null}
+        onOpenChange={() => setDeleteQuoteTarget(null)}
+        title="Excluir cotação"
+        description="Excluir esta cotação?"
+        confirmLabel="Excluir"
+        onConfirm={() => { if (deleteQuoteTarget) confirmDeleteQuote(deleteQuoteTarget) }}
+      />
+
+      <ConfirmDialog
+        open={useQuoteTarget !== null}
+        onOpenChange={() => setUseQuoteTarget(null)}
+        title="Usar cotação"
+        description={
+          useQuoteTarget
+            ? `Criar conta a pagar de ${formatCurrency(getQuoteTotal(useQuoteTarget))} para ${useQuoteTarget.supplier}?`
+            : ''
+        }
+        confirmLabel="Confirmar"
+        variant="default"
+        onConfirm={() => { if (useQuoteTarget) confirmUseQuote(useQuoteTarget) }}
+      />
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Compras e Fornecedores</h2>
@@ -359,22 +485,32 @@ export function PurchasesModule() {
           <Card>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/50">
-                      <th className="px-4 py-3 text-left font-medium">Produto</th>
-                      {showCompanyBadge && (
-                        <th className="px-4 py-3 text-left font-medium">Empresa</th>
-                      )}
-                      <th className="px-4 py-3 text-left font-medium">Categoria</th>
-                      <th className="px-4 py-3 text-right font-medium">Qtd.</th>
-                      <th className="px-4 py-3 text-left font-medium">Unidade</th>
-                      <th className="px-4 py-3 text-left font-medium">Status</th>
-                      <th className="px-4 py-3 text-left font-medium">Cotações</th>
-                      <th className="px-4 py-3 text-left font-medium">Criado em</th>
-                      <th className="px-4 py-3 text-right font-medium">Ações</th>
-                    </tr>
-                  </thead>
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/50">
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleNeedSort('productName')}>
+                          Produto<NeedSortIcon field="productName" />
+                        </th>
+                        {showCompanyBadge && (
+                          <th className="px-4 py-3 text-left font-medium">Empresa</th>
+                        )}
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleNeedSort('category')}>
+                          Categoria<NeedSortIcon field="category" />
+                        </th>
+                        <th className="cursor-pointer px-4 py-3 text-right font-medium hover:bg-muted" onClick={() => toggleNeedSort('quantity')}>
+                          Qtd.<NeedSortIcon field="quantity" />
+                        </th>
+                        <th className="px-4 py-3 text-left font-medium">Unidade</th>
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleNeedSort('status')}>
+                          Status<NeedSortIcon field="status" />
+                        </th>
+                        <th className="px-4 py-3 text-left font-medium">Cotações</th>
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleNeedSort('createdAt')}>
+                          Criado em<NeedSortIcon field="createdAt" />
+                        </th>
+                        <th className="px-4 py-3 text-right font-medium">Ações</th>
+                      </tr>
+                    </thead>
                   <tbody>
                     {filteredNeeds.map((need) => (
                       <tr key={need.id} className="border-b border-border/50 hover:bg-muted/30">
@@ -559,22 +695,34 @@ export function PurchasesModule() {
           <Card>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/50">
-                      <th className="px-4 py-3 text-left font-medium">Produto</th>
-                      {showCompanyBadge && (
-                        <th className="px-4 py-3 text-left font-medium">Empresa</th>
-                      )}
-                      <th className="px-4 py-3 text-left font-medium">Fornecedor</th>
-                      <th className="px-4 py-3 text-right font-medium">Unit.</th>
-                      <th className="px-4 py-3 text-right font-medium">Qtd.</th>
-                      <th className="px-4 py-3 text-right font-medium">Total</th>
-                      <th className="px-4 py-3 text-left font-medium">Prazo</th>
-                      <th className="px-4 py-3 text-left font-medium">Validade</th>
-                      <th className="px-4 py-3 text-right font-medium">Ações</th>
-                    </tr>
-                  </thead>
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/50">
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleQuoteSort('productId')}>
+                          Produto<QuoteSortIcon field="productId" />
+                        </th>
+                        {showCompanyBadge && (
+                          <th className="px-4 py-3 text-left font-medium">Empresa</th>
+                        )}
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleQuoteSort('supplier')}>
+                          Fornecedor<QuoteSortIcon field="supplier" />
+                        </th>
+                        <th className="cursor-pointer px-4 py-3 text-right font-medium hover:bg-muted" onClick={() => toggleQuoteSort('unitPrice')}>
+                          Unit.<QuoteSortIcon field="unitPrice" />
+                        </th>
+                        <th className="cursor-pointer px-4 py-3 text-right font-medium hover:bg-muted" onClick={() => toggleQuoteSort('quotedQuantity')}>
+                          Qtd.<QuoteSortIcon field="quotedQuantity" />
+                        </th>
+                        <th className="px-4 py-3 text-right font-medium">Total</th>
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleQuoteSort('deliveryDays')}>
+                          Prazo<QuoteSortIcon field="deliveryDays" />
+                        </th>
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleQuoteSort('validityDate')}>
+                          Validade<QuoteSortIcon field="validityDate" />
+                        </th>
+                        <th className="px-4 py-3 text-right font-medium">Ações</th>
+                      </tr>
+                    </thead>
                   <tbody>
                     {filteredQuotes.map((quote) => {
                       const cheapest = isCheapestQuote(scoped.quotes, quote)
