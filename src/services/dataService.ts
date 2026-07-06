@@ -385,15 +385,17 @@ export function getInitialData(): AppData {
       return ensureMultiCompany(normalizeAppData(JSON.parse(raw)))
     }
   } catch {
-    /* fall through */
+    const raw = localStorage.getItem('gestao-integrada-data')
+    if (raw) {
+      const corruptKey = `gestao-integrada-data-corrupt-${Date.now()}`
+      localStorage.setItem(corruptKey, raw)
+    }
+    window.dispatchEvent(new CustomEvent('gestao-data-corrupt', {
+      detail: { message: 'Dados corrompidos detectados. Backup salvo. Seed data será usada.' },
+    }))
   }
   const seed = ensureMultiCompany(createSeedData())
-  saveToStorage(seed)
   return seed
-}
-
-function saveToStorage(data: AppData): void {
-  localStorage.setItem('gestao-integrada-data', JSON.stringify(data))
 }
 
 export function computeNotifications(data: AppData, companyFilter: CompanyFilter = 'all'): AppNotification[] {
@@ -535,4 +537,4 @@ export function getDashboardStats(data: AppData) {
   }
 }
 
-export { createSeedData, saveToStorage as persistData }
+export { createSeedData }
