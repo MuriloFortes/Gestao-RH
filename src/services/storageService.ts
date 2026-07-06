@@ -1,4 +1,5 @@
 import type { AppData } from '@/types'
+import { normalizeAppData } from '@/services/dataService'
 
 export const STORAGE_KEY = 'gestao-integrada-data'
 
@@ -65,7 +66,8 @@ export function exportBackup(data: AppData): void {
 
 export async function importBackup(file: File): Promise<AppData> {
   const text = await file.text()
-  const data = JSON.parse(text) as AppData
+  const parsed = JSON.parse(text) as Partial<AppData> & Record<string, unknown>
+  const data = normalizeAppData(parsed)
   saveData(data)
   return data
 }
