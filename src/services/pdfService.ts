@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf'
-import 'jspdf-autotable'
+import autoTableFn from 'jspdf-autotable'
 import { toast } from 'sonner'
 import type { AppData } from '@/types'
 import { getCompanyName } from '@/services/companyService'
@@ -33,18 +33,19 @@ function addFooter(doc: jsPDF) {
   }
 }
 
+let _lastTableY = 36
+
 function writeTable(doc: jsPDF, options: Record<string, unknown>) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const d = doc as any
-  if (typeof d.autoTable !== 'function') {
+  if (typeof autoTableFn !== 'function') {
     throw new Error('Plugin jspdf-autotable não carregado corretamente.')
   }
-  d.autoTable(options)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const result = autoTableFn(doc, options) as any
+  _lastTableY = result?.finalY ?? (doc as any).lastAutoTable?.finalY ?? 36
 }
 
-function lastTableY(doc: jsPDF): number {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (doc as any).lastAutoTable?.finalY ?? 36
+function lastTableY(): number {
+  return _lastTableY
 }
 
 function safeSave(doc: jsPDF, filename: string) {
@@ -89,7 +90,7 @@ export function exportDashboardPDF(data: AppData, filter: string = 'all'): void 
       styles: { fontSize: 10 },
       headStyles: { fillColor: [37, 99, 235] },
     })
-    y = lastTableY(doc) + 10
+    y = lastTableY() + 10
 
     const txRows = data.transactions
       .filter((t) => filter === 'all' || t.companyId === filter)
@@ -114,7 +115,7 @@ export function exportDashboardPDF(data: AppData, filter: string = 'all'): void 
         styles: { fontSize: 9 },
         headStyles: { fillColor: [37, 99, 235] },
       })
-      y = lastTableY(doc) + 10
+      y = lastTableY() + 10
     }
 
     const invRows = data.inventoryItems
@@ -133,7 +134,7 @@ export function exportDashboardPDF(data: AppData, filter: string = 'all'): void 
         styles: { fontSize: 9 },
         headStyles: { fillColor: [37, 99, 235] },
       })
-      y = lastTableY(doc) + 10
+      y = lastTableY() + 10
     }
 
     const empRows = data.employees
@@ -220,7 +221,7 @@ export function exportPurchasesPDF(data: AppData, companyFilter: string = 'all')
       headStyles: { fillColor: [37, 99, 235] },
     })
 
-    let y = lastTableY(doc) + 10
+    let y = lastTableY() + 10
     const quoteRows = data.quotes
       .filter((q) => companyFilter === 'all' || q.companyId === companyFilter)
       .map((q) => {
