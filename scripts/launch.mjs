@@ -25,7 +25,7 @@ function log(message) {
 function showError(message) {
   log(message)
   if (process.platform === 'darwin') {
-    const safe = message.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    const safe = message.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/'/g, "'\"'\"'")
     spawnSync('osascript', ['-e', `display dialog "${safe}" with title "Gestão Integrada" buttons {"OK"} default button "OK" with icon stop`], {
       stdio: 'ignore',
     })
@@ -61,7 +61,7 @@ function waitForServer(maxAttempts = 60) {
     const check = () => {
       const req = http.get(URL, (res) => {
         res.resume()
-        resolve(true)
+        resolve(res.statusCode < 400)
       })
       req.on('error', () => {
         attempts += 1
