@@ -1,0 +1,12 @@
+{
+  "name": "Gestão Integrada",
+  "short_name": "Gestão",
+  "description": "Sistema de gestão integrada para pequenas empresas",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

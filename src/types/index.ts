@@ -22,6 +22,7 @@ export interface Transaction {
   status: TransactionStatus
   supplierOrClient: string
   notes?: string
+  attachment?: string
   createdAt: string
 }
 
@@ -38,6 +39,7 @@ export interface PurchaseNeed {
   status: PurchaseStatus
   createdAt: string
   notes?: string
+  attachment?: string
 }
 
 export type DeliveryStatus = 'prevista' | 'recebida' | 'atrasada'
@@ -56,6 +58,7 @@ export interface Quote {
   deliveryStatus: DeliveryStatus
   actualReceiptDate?: string
   notes?: string
+  attachment?: string
 }
 
 export type EmployeeStatus = 'ativo' | 'inativo'
@@ -67,6 +70,7 @@ export interface Employee {
   role: string
   admissionDate: string
   email?: string
+  photo?: string
   status: EmployeeStatus
 }
 
@@ -134,6 +138,25 @@ export interface AppNotification {
   ignored: boolean
 }
 
+export type TimeRecordEntryType = 'entrada' | 'almoco_saida' | 'almoco_retorno' | 'saida'
+
+export interface TimeRecordEntry {
+  type: TimeRecordEntryType
+  time: string // HH:mm
+}
+
+export interface TimeRecord {
+  id: string
+  companyId: string
+  employeeId: string
+  date: string // yyyy-MM-dd
+  entries: TimeRecordEntry[]
+  totalMinutes: number
+  observation?: string
+  attachment?: string
+  createdAt: string
+}
+
 export type InventoryCategory = 'higiene' | 'limpeza' | 'copa' | 'escritorio' | 'outros'
 export type StockLevel = 'ok' | 'baixo' | 'critico'
 
@@ -166,6 +189,32 @@ export interface StockMovement {
   createdAt: string
 }
 
+export interface Budget {
+  id: string
+  companyId: string
+  category: string
+  month: number
+  year: number
+  limit: number
+}
+
+export type RecurringFrequency = 'mensal' | 'semanal' | 'anual'
+
+export interface RecurringRule {
+  id: string
+  companyId: string
+  description: string
+  type: TransactionType
+  value: number
+  dueDay: number
+  frequency: RecurringFrequency
+  supplierOrClient: string
+  notes?: string
+  active: boolean
+  createdAt: string
+  lastGenerated?: string
+}
+
 export interface AppData {
   companies: Company[]
   transactions: Transaction[]
@@ -177,6 +226,9 @@ export interface AppData {
   benefits: Benefit[]
   benefitHistory: BenefitHistoryEntry[]
   exams: Exam[]
+  recurringRules: RecurringRule[]
+  budgets: Budget[]
+  timeRecords: TimeRecord[]
   notifications: AppNotification[]
   initialized: boolean
 }
@@ -201,6 +253,7 @@ export type NavItem =
   | 'inventory'
   | 'rh-benefits'
   | 'rh-exams'
+  | 'time-tracking'
   | 'calendar'
   | 'settings'
 

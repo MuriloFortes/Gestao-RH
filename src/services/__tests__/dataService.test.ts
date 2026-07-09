@@ -22,6 +22,7 @@ describe('normalizeAppData', () => {
       benefitHistory: [],
       exams: [],
       notifications: [],
+      timeRecords: [],
     }
     const result = normalizeAppData(input as any)
     expect(result.companies).toHaveLength(1)
@@ -41,6 +42,9 @@ describe('getDashboardStats', () => {
     benefits: [],
     benefitHistory: [],
     exams: [],
+    recurringRules: [],
+    budgets: [],
+    timeRecords: [],
     notifications: [],
     initialized: true,
   }

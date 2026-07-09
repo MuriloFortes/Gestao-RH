@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { AttachmentUpload } from '@/components/common/AttachmentUpload'
 import {
   Select,
   SelectContent,
@@ -34,6 +35,7 @@ export interface TransactionFormData {
   status: TransactionStatus
   supplierOrClient: string
   notes: string
+  attachment: string
 }
 
 const emptyForm = (companyId: string): TransactionFormData => ({
@@ -46,6 +48,7 @@ const emptyForm = (companyId: string): TransactionFormData => ({
   status: 'pendente',
   supplierOrClient: '',
   notes: '',
+  attachment: '',
 })
 
 interface TransactionFormDialogProps {
@@ -67,6 +70,7 @@ function transactionToForm(t: Transaction): TransactionFormData {
     status: t.status,
     supplierOrClient: t.supplierOrClient,
     notes: t.notes ?? '',
+    attachment: t.attachment ?? '',
   }
 }
 
@@ -120,6 +124,7 @@ export function TransactionFormDialog({
       status: form.paymentDate ? 'pago' : form.status,
       supplierOrClient: form.supplierOrClient.trim(),
       notes: form.notes.trim() || undefined,
+      attachment: form.attachment || undefined,
       createdAt: transaction?.createdAt ?? new Date().toISOString(),
     }
 
@@ -240,6 +245,14 @@ export function TransactionFormDialog({
                 <p className="text-xs text-destructive">{errors.paymentDate}</p>
               )}
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Anexo</Label>
+            <AttachmentUpload
+              value={form.attachment}
+              onChange={(v) => update('attachment', v ?? '')}
+            />
           </div>
 
           <div className="space-y-2">

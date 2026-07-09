@@ -8,11 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import type { AppData, AppNotification } from '@/types'
-import {
-  computeNotifications,
-  getInitialData,
-  persistData,
-} from '@/services/dataService'
+import { computeNotifications, getInitialData } from '@/services/dataService'
 import { saveData } from '@/services/storageService'
 import {
   type CompanyFilter,
@@ -48,9 +44,7 @@ const DataContext = createContext<DataContextValue | null>(null)
 export function DataProvider({ children }: { children: ReactNode }) {
   const [data, setDataState] = useState<AppData>(() => getInitialData())
   const [companyFilter, setCompanyFilterState] = useState<CompanyFilter>(() => loadCompanyFilter())
-  const [notifications, setNotifications] = useState<AppNotification[]>(() =>
-    computeNotifications(getInitialData()),
-  )
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
 
   const setCompanyFilter = useCallback((filter: CompanyFilter) => {
     setCompanyFilterState(filter)
@@ -81,7 +75,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const persist = useCallback((next: AppData) => {
     saveData(next)
-    persistData(next)
   }, [])
 
   const setData = useCallback(
@@ -96,12 +89,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
   )
 
   const refreshNotifications = useCallback(() => {
-    setNotifications((prev) => {
-      const computed = computeNotifications(data, companyFilter)
-      const existingIds = new Set(prev.map((n) => n.id))
-      const merged = [...prev, ...computed.filter((n) => !existingIds.has(n.id))]
-      return merged.slice(-100)
+    const computed = computeNotifications(data, companyFilter)
+    const persistedMap = new Map(data.notifications.map((n) => [n.id, n]))
+    const merged = computed.map((n) => {
+      const existing = persistedMap.get(n.id)
+      return existing ? { ...n, read: existing.read, ignored: existing.ignored } : n
     })
+    const oldNotInComputed = data.notifications.filter((n) => !computed.some((c) => c.id === n.id))
+    setNotifications([...merged, ...oldNotInComputed].slice(-100))
   }, [data, companyFilter])
 
   useEffect(() => {
@@ -110,17 +105,31 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const markNotificationRead = useCallback((id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
-  }, [])
+    setData((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+    }))
+  }, [setData])
 
   const markNotificationIgnored = useCallback((id: string) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, ignored: true, read: true } : n)),
     )
-  }, [])
+    setData((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        n.id === id ? { ...n, ignored: true, read: true } : n,
+      ),
+    }))
+  }, [setData])
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
-  }, [])
+    setData((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+    }))
+  }, [setData])
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.read && !n.ignored).length,

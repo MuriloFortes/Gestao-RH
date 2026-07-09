@@ -5,6 +5,8 @@ import {
   Warehouse,
   Users,
   Stethoscope,
+  Clock,
+  Calendar,
   Settings,
   Building2,
   Menu,
@@ -13,6 +15,9 @@ import {
 import { cn } from '@/lib/utils'
 import type { NavItem } from '@/types'
 import { Button } from '@/components/ui/button'
+import { CompanySelector } from '@/components/common/CompanySelector'
+import { ThemeToggle } from '@/components/common/ThemeToggle'
+import { loadAppearance } from '@/services/appearanceService'
 
 interface SidebarProps {
   active: NavItem
@@ -28,20 +33,29 @@ const navItems: { id: NavItem; label: string; icon: typeof LayoutDashboard }[] =
   { id: 'inventory', label: 'Estoque de Insumos', icon: Warehouse },
   { id: 'rh-benefits', label: 'RH - Benefícios', icon: Users },
   { id: 'rh-exams', label: 'RH - Exames', icon: Stethoscope },
+  { id: 'time-tracking', label: 'Controle de Ponto', icon: Clock },
+  { id: 'calendar', label: 'Calendário', icon: Calendar },
   { id: 'settings', label: 'Configurações', icon: Settings },
 ]
 
 export function Sidebar({ active, onNavigate, mobileOpen, onMobileClose }: SidebarProps) {
+  const appearance = loadAppearance()
   const content = (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 border-b border-border px-6 py-5">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <Building2 className="h-5 w-5" />
-        </div>
-        <div className="text-left">
-          <p className="text-sm font-semibold text-foreground">Gestão Integrada</p>
-          <p className="text-xs text-muted-foreground">Financeiro · Compras · Estoque · RH</p>
-        </div>
+        <button type="button" onClick={() => onNavigate('dashboard')} className="flex cursor-pointer items-center gap-3 text-left">
+          <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg bg-primary text-primary-foreground">
+            {appearance.logo ? (
+              <img src={appearance.logo} alt="Logo" className="h-full w-full object-cover" />
+            ) : (
+              <Building2 className="h-5 w-5" />
+            )}
+          </div>
+          <div className="text-left">
+            <p className="text-sm font-semibold text-foreground">Gestão Integrada</p>
+            <p className="text-xs text-muted-foreground">Financeiro · Compras · Estoque · RH</p>
+          </div>
+        </button>
         <Button
           variant="ghost"
           size="icon"
@@ -51,6 +65,11 @@ export function Sidebar({ active, onNavigate, mobileOpen, onMobileClose }: Sideb
         >
           <X className="h-5 w-5" />
         </Button>
+      </div>
+
+      <div className="border-b border-border px-4 py-3">
+        <p className="mb-1.5 text-xs font-medium text-muted-foreground">EMPRESA</p>
+        <CompanySelector />
       </div>
 
       <nav className="flex-1 space-y-1 p-4">
@@ -63,7 +82,7 @@ export function Sidebar({ active, onNavigate, mobileOpen, onMobileClose }: Sideb
               onMobileClose()
             }}
             className={cn(
-              'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+              'flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
               active === id
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -76,8 +95,12 @@ export function Sidebar({ active, onNavigate, mobileOpen, onMobileClose }: Sideb
       </nav>
 
       <div className="border-t border-border p-4">
-        <p className="text-xs text-muted-foreground">Dados salvos localmente</p>
-        <p className="text-xs text-muted-foreground">v1.0 · Sem autenticação</p>
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground">Sistema de Gestão Integrada v1.0 - Concreto TI© 2026</p>
+          </div>
+          <ThemeToggle />
+        </div>
       </div>
     </div>
   )

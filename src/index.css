@@ -1,4 +1,18 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+.dark {
+  --color-background: #0f172a;
+  --color-foreground: #f1f5f9;
+  --color-card: #1e293b;
+  --color-card-foreground: #f1f5f9;
+  --color-muted: #334155;
+  --color-muted-foreground: #94a3b8;
+  --color-border: #334155;
+  --color-input: #334155;
+  --color-accent: #1e3a5f;
+  --color-accent-foreground: #93c5fd;
+}
 
 @theme {
   --color-primary: #2563eb;
@@ -33,10 +47,28 @@ body {
   min-height: 100vh;
   background-color: var(--color-background);
   color: var(--color-foreground);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-family, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
   -webkit-font-smoothing: antialiased;
 }
 
 #root {
   min-height: 100vh;
+}
+
+[data-density="compact"] {
+  --space-page: 0.5rem;
+  --space-card: 0.75rem;
+  --space-table: 0.25rem;
+}
+
+[data-density="comfortable"] {
+  --space-page: 1rem;
+  --space-card: 1.25rem;
+  --space-table: 0.5rem;
+}
+
+[data-density="spacious"] {
+  --space-page: 1.5rem;
+  --space-card: 1.75rem;
+  --space-table: 0.75rem;
 }

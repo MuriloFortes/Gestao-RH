@@ -4,6 +4,7 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   Download,
+  FileSpreadsheet,
   History,
   Package,
   Pencil,
@@ -15,6 +16,7 @@ import {
 import type { InventoryCategory, InventoryItem, StockMovementType } from '@/types'
 import { useScopedData } from '@/context/DataContext'
 import { exportInventoryExcel } from '@/services/exportService'
+import { exportInventoryPDF } from '@/services/pdfService'
 import { CompanyBadge } from '@/components/common/CompanySelector'
 import {
   INVENTORY_CATEGORY_LABELS,
@@ -27,9 +29,13 @@ import {
   getSuggestedReorderQuantity,
 } from '@/services/inventoryService'
 import { formatDate } from '@/utils/formatters'
+import { todayISO } from '@/utils/dateUtils'
 import { notifyInfo, notifySuccess } from '@/services/notificationService'
+import { toast } from 'sonner'
 import { InventoryItemFormDialog } from '@/components/inventory/InventoryItemFormDialog'
 import { StockMovementDialog } from '@/components/inventory/StockMovementDialog'
+import { SimpleExcelImport } from '@/components/common/SimpleExcelImport'
+import { generateId } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -42,6 +48,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Pagination } from '@/components/ui/pagination'
+import { BatchActionsBar } from '@/components/common/BatchActionsBar'
 import { cn } from '@/lib/utils'
 
 const stockLevelVariant: Record<string, 'success' | 'warning' | 'destructive'> = {
@@ -73,9 +83,22 @@ export function InventoryModule() {
   const [itemFormOpen, setItemFormOpen] = useState(false)
   const [movementOpen, setMovementOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
   const [movementItem, setMovementItem] = useState<InventoryItem | null>(null)
   const [movementDefaultType, setMovementDefaultType] = useState<StockMovementType>('saida')
   const [historyItemId, setHistoryItemId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [page, setPage] = useState(1)
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   const stats = useMemo(() => getInventoryStats(scoped.inventoryItems), [scoped.inventoryItems])
 
@@ -100,6 +123,25 @@ export function InventoryModule() {
       return true
     })
   }, [scoped.inventoryItems, search, categoryFilter, levelFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / 20))
+  const paginatedItems = useMemo(
+    () => filteredItems.slice((page - 1) * 20, page * 20),
+    [filteredItems, page],
+  )
+
+  const selectAllChecked = paginatedItems.length > 0 && paginatedItems.every((i) => selectedIds.has(i.id))
+  const someSelected = paginatedItems.some((i) => selectedIds.has(i.id))
+
+  const toggleSelectAll = () => {
+    if (selectAllChecked) setSelectedIds(new Set())
+    else setSelectedIds(new Set(paginatedItems.map((i) => i.id)))
+  }
+
+  const clearSelection = () => setSelectedIds(new Set())
+
+  const prevFilterKey = useMemo(() => JSON.stringify({ search, categoryFilter, levelFilter }), [search, categoryFilter, levelFilter])
+  useMemo(() => { setPage(1) }, [prevFilterKey])
 
   const recentMovements = useMemo(
     () =>
@@ -129,16 +171,52 @@ export function InventoryModule() {
     notifySuccess(isEdit ? 'Item atualizado' : 'Item adicionado ao estoque')
   }
 
+  const handleImportItems = (rows: Record<string, string>[], mode: 'replace' | 'append') => {
+    const items: InventoryItem[] = rows.map((r) => ({
+      id: generateId(),
+      companyId: resolveCompanyId(),
+      name: r.nome || r.name || '',
+      category: (r.categoria || r.category || 'outros') as InventoryCategory,
+      currentQuantity: Number(r.quantidade || r.currentQuantity || 0),
+      minimumQuantity: Number(r.minimo || r.minimumQuantity || 0),
+      unit: r.unidade || r.unit || 'un',
+      location: r.local || r.location || undefined,
+      notes: r.observacoes || r.notes || undefined,
+      createdAt: todayISO(),
+    }))
+    setData((prev) => ({
+      ...prev,
+      inventoryItems: mode === 'replace' ? items : [...prev.inventoryItems, ...items],
+    }))
+    notifySuccess(`${items.length} item(ns) importado(s)`)
+  }
+
   const handleDeleteItem = (id: string) => {
-    if (!window.confirm('Excluir este item do estoque? O histórico de movimentações também será removido.')) {
-      return
-    }
+    setDeleteTarget(id)
+  }
+
+  const confirmDeleteItem = (id: string) => {
+    const deletedItem = data.inventoryItems.find((i) => i.id === id)
+    const deletedMovements = data.stockMovements.filter((m) => m.itemId === id)
+    if (!deletedItem) return
     setData((prev) => ({
       ...prev,
       inventoryItems: prev.inventoryItems.filter((i) => i.id !== id),
       stockMovements: prev.stockMovements.filter((m) => m.itemId !== id),
     }))
-    notifySuccess('Item excluído')
+    toast('Item excluído', {
+      description: deletedItem.name,
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            inventoryItems: [...prev.inventoryItems, deletedItem],
+            stockMovements: [...prev.stockMovements, ...deletedMovements],
+          }))
+        },
+      },
+    })
   }
 
   const handleMovement = (
@@ -179,6 +257,42 @@ export function InventoryModule() {
     )
   }
 
+  const handleBatchDelete = () => {
+    const deletedItems = data.inventoryItems.filter((i) => selectedIds.has(i.id))
+    const deletedMovements = data.stockMovements.filter((m) => selectedIds.has(m.itemId))
+    if (deletedItems.length === 0) return
+    setData((prev) => ({
+      ...prev,
+      inventoryItems: prev.inventoryItems.filter((i) => !selectedIds.has(i.id)),
+      stockMovements: prev.stockMovements.filter((m) => !selectedIds.has(m.itemId)),
+    }))
+    toast(`${deletedItems.length} item(ns) excluído(s)`, {
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            inventoryItems: [...prev.inventoryItems, ...deletedItems],
+            stockMovements: [...prev.stockMovements, ...deletedMovements],
+          }))
+        },
+      },
+    })
+    clearSelection()
+  }
+
+  const handleBatchExport = () => {
+    exportInventoryExcel(
+      {
+        ...data,
+        inventoryItems: data.inventoryItems.filter((i) => selectedIds.has(i.id)),
+        stockMovements: [],
+      },
+      companyFilter,
+    )
+    clearSelection()
+  }
+
   const openMovement = (item: InventoryItem, type: StockMovementType) => {
     setMovementItem(item)
     setMovementDefaultType(type)
@@ -193,6 +307,14 @@ export function InventoryModule() {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={() => setDeleteTarget(null)}
+        title="Excluir item"
+        description="Excluir este item do estoque? O histórico de movimentações também será removido."
+        confirmLabel="Excluir"
+        onConfirm={() => { if (deleteTarget) confirmDeleteItem(deleteTarget) }}
+      />
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Controle de Estoque</h2>
@@ -204,6 +326,14 @@ export function InventoryModule() {
           <Button variant="outline" onClick={() => exportInventoryExcel(data, companyFilter)}>
             <Download className="mr-2 h-4 w-4" />
             Exportar Excel
+          </Button>
+          <Button variant="outline" onClick={() => exportInventoryPDF(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar PDF
+          </Button>
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <FileSpreadsheet className="mr-2 h-4 w-4" />
+            Importar
           </Button>
           <Button
             onClick={() => {
@@ -330,16 +460,27 @@ export function InventoryModule() {
                 <SelectItem value="critico">Somente crítico</SelectItem>
               </SelectContent>
             </Select>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="select-all-items"
+                checked={selectAllChecked ? true : someSelected ? 'indeterminate' : false}
+                onCheckedChange={toggleSelectAll}
+              />
+              <label htmlFor="select-all-items" className="text-sm text-muted-foreground cursor-pointer select-none">
+                Selecionar página
+              </label>
+            </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {filteredItems.map((item) => {
+            {paginatedItems.map((item) => {
               const level = getStockLevel(item)
               const barWidth = stockBarWidth(item)
               return (
                 <Card
                   key={item.id}
                   className={cn(
+                    selectedIds.has(item.id) && 'ring-2 ring-primary/50',
                     level === 'critico' && 'border-destructive/40 bg-destructive/5',
                     level === 'baixo' && 'border-warning/40',
                   )}
@@ -358,9 +499,16 @@ export function InventoryModule() {
                           )}
                         </CardDescription>
                       </div>
-                      <Badge variant={stockLevelVariant[level]} className="shrink-0">
-                        {STOCK_LEVEL_LABELS[level]}
-                      </Badge>
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          checked={selectedIds.has(item.id)}
+                          onCheckedChange={() => toggleSelect(item.id)}
+                          aria-label={`Selecionar ${item.name}`}
+                        />
+                        <Badge variant={stockLevelVariant[level]} className="shrink-0">
+                          {STOCK_LEVEL_LABELS[level]}
+                        </Badge>
+                      </div>
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-3">
@@ -472,6 +620,23 @@ export function InventoryModule() {
             })}
           </div>
 
+          <BatchActionsBar
+            selectedCount={selectedIds.size}
+            onClear={clearSelection}
+            actions={[
+              {
+                label: 'Excluir',
+                variant: 'destructive',
+                onClick: handleBatchDelete,
+              },
+              {
+                label: 'Exportar Selecionados',
+                variant: 'outline',
+                onClick: handleBatchExport,
+              },
+            ]}
+          />
+
           {filteredItems.length === 0 && (
             <Card>
               <CardContent className="py-12 text-center text-muted-foreground">
@@ -479,6 +644,7 @@ export function InventoryModule() {
               </CardContent>
             </Card>
           )}
+          <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
         </TabsContent>
 
         <TabsContent value="movements">
@@ -564,6 +730,22 @@ export function InventoryModule() {
         item={movementItem}
         defaultType={movementDefaultType}
         onConfirm={handleMovement}
+      />
+
+      <SimpleExcelImport
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        title="Itens de Estoque"
+        columns={[
+          { key: 'name', label: 'Nome', required: true },
+          { key: 'category', label: 'Categoria' },
+          { key: 'currentQuantity', label: 'Quantidade' },
+          { key: 'minimumQuantity', label: 'Mínimo' },
+          { key: 'unit', label: 'Unidade' },
+          { key: 'location', label: 'Local' },
+          { key: 'notes', label: 'Observações' },
+        ]}
+        onImport={handleImportItems}
       />
     </div>
   )

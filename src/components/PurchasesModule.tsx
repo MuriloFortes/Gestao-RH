@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react'
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   Download,
+  FileSpreadsheet,
   Package,
   Pencil,
   Plus,
@@ -13,7 +17,9 @@ import {
 } from 'lucide-react'
 import type { PurchaseCategory, PurchaseNeed, PurchaseStatus, Quote } from '@/types'
 import { useScopedData } from '@/context/DataContext'
+import { generateId } from '@/lib/utils'
 import { exportPurchasesExcel } from '@/services/exportService'
+import { exportPurchasesPDF } from '@/services/pdfService'
 import { CompanyBadge } from '@/components/common/CompanySelector'
 import {
   CATEGORY_LABELS,
@@ -30,8 +36,10 @@ import {
 import { isDueToday, todayISO } from '@/utils/dateUtils'
 import { formatCurrency, formatDate } from '@/utils/formatters'
 import { notifyInfo, notifySuccess } from '@/services/notificationService'
+import { toast } from 'sonner'
 import { PurchaseNeedFormDialog } from '@/components/purchases/PurchaseNeedFormDialog'
 import { QuoteFormDialog } from '@/components/purchases/QuoteFormDialog'
+import { SimpleExcelImport } from '@/components/common/SimpleExcelImport'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -44,6 +52,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Checkbox } from '@/components/ui/checkbox'
+import { BatchActionsBar } from '@/components/common/BatchActionsBar'
 import { cn } from '@/lib/utils'
 
 const purchaseStatusVariant: Record<
@@ -75,6 +86,10 @@ export function PurchasesModule() {
   const [needSearch, setNeedSearch] = useState('')
   const [needCategory, setNeedCategory] = useState<PurchaseCategory | 'all'>('all')
   const [needStatus, setNeedStatus] = useState<PurchaseStatus | 'all'>('all')
+  const [needSortField, setNeedSortField] = useState<string>('productName')
+  const [needSortDir, setNeedSortDir] = useState<'asc' | 'desc'>('asc')
+  const [quoteSortField, setQuoteSortField] = useState<string>('supplier')
+  const [quoteSortDir, setQuoteSortDir] = useState<'asc' | 'desc'>('asc')
 
   const [quoteProductFilter, setQuoteProductFilter] = useState<string>('all')
   const [quoteSupplierFilter, setQuoteSupplierFilter] = useState<string>('all')
@@ -82,9 +97,33 @@ export function PurchasesModule() {
 
   const [needFormOpen, setNeedFormOpen] = useState(false)
   const [quoteFormOpen, setQuoteFormOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [editingNeed, setEditingNeed] = useState<PurchaseNeed | null>(null)
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null)
   const [defaultProductId, setDefaultProductId] = useState<string>()
+  const [deleteNeedTarget, setDeleteNeedTarget] = useState<string | null>(null)
+  const [deleteQuoteTarget, setDeleteQuoteTarget] = useState<string | null>(null)
+  const [useQuoteTarget, setUseQuoteTarget] = useState<Quote | null>(null)
+  const [selectedNeedIds, setSelectedNeedIds] = useState<Set<string>>(new Set())
+  const [selectedQuoteIds, setSelectedQuoteIds] = useState<Set<string>>(new Set())
+
+  const toggleNeedSelect = (id: string) => {
+    setSelectedNeedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleQuoteSelect = (id: string) => {
+    setSelectedQuoteIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   const suppliers = useMemo(
     () => getUniqueSuppliersFromQuotes(scoped.quotes),
@@ -97,26 +136,58 @@ export function PurchasesModule() {
   }, [scoped.transactions, suppliers])
 
   const filteredNeeds = useMemo(() => {
-    return scoped.purchaseNeeds.filter((n) => {
-      if (needSearch) {
-        const q = needSearch.toLowerCase()
-        if (!n.productName.toLowerCase().includes(q) && !n.notes?.toLowerCase().includes(q)) {
-          return false
+    return scoped.purchaseNeeds
+      .filter((n) => {
+        if (needSearch) {
+          const q = needSearch.toLowerCase()
+          if (!n.productName.toLowerCase().includes(q) && !n.notes?.toLowerCase().includes(q)) {
+            return false
+          }
         }
-      }
-      if (needCategory !== 'all' && n.category !== needCategory) return false
-      if (needStatus !== 'all' && n.status !== needStatus) return false
-      return true
-    })
-  }, [scoped.purchaseNeeds, needSearch, needCategory, needStatus])
+        if (needCategory !== 'all' && n.category !== needCategory) return false
+        if (needStatus !== 'all' && n.status !== needStatus) return false
+        return true
+      })
+      .sort((a, b) => {
+        let cmp = String(a[needSortField as keyof PurchaseNeed] ?? '').localeCompare(
+          String(b[needSortField as keyof PurchaseNeed] ?? ''),
+        )
+        return needSortDir === 'asc' ? cmp : -cmp
+      })
+  }, [scoped.purchaseNeeds, needSearch, needCategory, needStatus, needSortField, needSortDir])
 
   const filteredQuotes = useMemo(() => {
-    return scoped.quotes.filter((q) => {
-      if (quoteProductFilter !== 'all' && q.productId !== quoteProductFilter) return false
-      if (quoteSupplierFilter !== 'all' && q.supplier !== quoteSupplierFilter) return false
-      return true
-    })
-  }, [scoped.quotes, quoteProductFilter, quoteSupplierFilter])
+    return scoped.quotes
+      .filter((q) => {
+        if (quoteProductFilter !== 'all' && q.productId !== quoteProductFilter) return false
+        if (quoteSupplierFilter !== 'all' && q.supplier !== quoteSupplierFilter) return false
+        return true
+      })
+      .sort((a, b) => {
+        let cmp = String(a[quoteSortField as keyof Quote] ?? '').localeCompare(
+          String(b[quoteSortField as keyof Quote] ?? ''),
+        )
+        return quoteSortDir === 'asc' ? cmp : -cmp
+      })
+  }, [scoped.quotes, quoteProductFilter, quoteSupplierFilter, quoteSortField, quoteSortDir])
+
+  const needSelectAll = filteredNeeds.length > 0 && filteredNeeds.every((n) => selectedNeedIds.has(n.id))
+  const needSomeSelected = filteredNeeds.some((n) => selectedNeedIds.has(n.id))
+  const quoteSelectAll = filteredQuotes.length > 0 && filteredQuotes.every((q) => selectedQuoteIds.has(q.id))
+  const quoteSomeSelected = filteredQuotes.some((q) => selectedQuoteIds.has(q.id))
+
+  const toggleNeedSelectAll = () => {
+    if (needSelectAll) setSelectedNeedIds(new Set())
+    else setSelectedNeedIds(new Set(filteredNeeds.map((n) => n.id)))
+  }
+
+  const toggleQuoteSelectAll = () => {
+    if (quoteSelectAll) setSelectedQuoteIds(new Set())
+    else setSelectedQuoteIds(new Set(filteredQuotes.map((q) => q.id)))
+  }
+
+  const clearNeedSelection = () => setSelectedNeedIds(new Set())
+  const clearQuoteSelection = () => setSelectedQuoteIds(new Set())
 
   const comparisonQuotes = useMemo(() => {
     if (!compareProductId || compareProductId === 'none') return []
@@ -134,6 +205,40 @@ export function PurchasesModule() {
   const quoteCountByProduct = (productId: string) =>
     scoped.quotes.filter((q) => q.productId === productId).length
 
+  const toggleNeedSort = (field: string) => {
+    if (needSortField === field) setNeedSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+    else {
+      setNeedSortField(field)
+      setNeedSortDir('asc')
+    }
+  }
+
+  const toggleQuoteSort = (field: string) => {
+    if (quoteSortField === field) setQuoteSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+    else {
+      setQuoteSortField(field)
+      setQuoteSortDir('asc')
+    }
+  }
+
+  const NeedSortIcon = ({ field }: { field: string }) => {
+    if (needSortField !== field) return <ArrowUpDown className="ml-1 inline h-3.5 w-3.5 opacity-40" />
+    return needSortDir === 'asc' ? (
+      <ArrowUp className="ml-1 inline h-3.5 w-3.5" />
+    ) : (
+      <ArrowDown className="ml-1 inline h-3.5 w-3.5" />
+    )
+  }
+
+  const QuoteSortIcon = ({ field }: { field: string }) => {
+    if (quoteSortField !== field) return <ArrowUpDown className="ml-1 inline h-3.5 w-3.5 opacity-40" />
+    return quoteSortDir === 'asc' ? (
+      <ArrowUp className="ml-1 inline h-3.5 w-3.5" />
+    ) : (
+      <ArrowDown className="ml-1 inline h-3.5 w-3.5" />
+    )
+  }
+
   // --- Need CRUD ---
   const handleSaveNeed = (need: PurchaseNeed) => {
     const saved = { ...need, companyId: resolveCompanyId(need.companyId) }
@@ -147,18 +252,27 @@ export function PurchasesModule() {
     notifySuccess(isEdit ? 'Necessidade atualizada' : 'Necessidade adicionada')
   }
 
-  const handleDeleteNeed = (id: string) => {
-    const hasQuotes = data.quotes.some((q) => q.productId === id)
-    const msg = hasQuotes
-      ? 'Este produto possui cotações. Excluir mesmo assim?'
-      : 'Excluir esta necessidade de compra?'
-    if (!window.confirm(msg)) return
+  const handleImportNeeds = (rows: Record<string, string>[], mode: 'replace' | 'append') => {
+    const needs: PurchaseNeed[] = rows.map((r) => ({
+      id: generateId(),
+      companyId: resolveCompanyId(),
+      productName: r.produto || r.productName || '',
+      category: (r.categoria || r.category || 'outros') as PurchaseCategory,
+      quantity: Number(r.quantidade || r.quantity || 0),
+      unit: r.unidade || r.unit || 'un',
+      status: (r.status || 'nao_comprado') as PurchaseStatus,
+      createdAt: todayISO(),
+      notes: r.observacoes || r.notes || undefined,
+    }))
     setData((prev) => ({
       ...prev,
-      purchaseNeeds: prev.purchaseNeeds.filter((n) => n.id !== id),
-      quotes: prev.quotes.filter((q) => q.productId !== id),
+      purchaseNeeds: mode === 'replace' ? needs : [...prev.purchaseNeeds, ...needs],
     }))
-    notifySuccess('Necessidade excluída')
+    notifySuccess(`${needs.length} necessidade(s) importada(s)`)
+  }
+
+  const handleDeleteNeed = (id: string) => {
+    setDeleteNeedTarget(id)
   }
 
   // --- Quote CRUD ---
@@ -181,22 +295,132 @@ export function PurchasesModule() {
     notifySuccess(isEdit ? 'Cotação atualizada' : 'Cotação adicionada')
   }
 
+  const confirmDeleteNeed = (id: string) => {
+    const deletedNeed = data.purchaseNeeds.find((n) => n.id === id)
+    const deletedQuotes = data.quotes.filter((q) => q.productId === id)
+    if (!deletedNeed) return
+    setData((prev) => ({
+      ...prev,
+      purchaseNeeds: prev.purchaseNeeds.filter((n) => n.id !== id),
+      quotes: prev.quotes.filter((q) => q.productId !== id),
+    }))
+    toast('Necessidade excluída', {
+      description: deletedNeed.productName,
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            purchaseNeeds: [...prev.purchaseNeeds, deletedNeed],
+            quotes: [...prev.quotes, ...deletedQuotes],
+          }))
+        },
+      },
+    })
+  }
+
   const handleDeleteQuote = (id: string) => {
-    if (!window.confirm('Excluir esta cotação?')) return
+    setDeleteQuoteTarget(id)
+  }
+
+  const confirmDeleteQuote = (id: string) => {
+    const deleted = data.quotes.find((q) => q.id === id)
+    if (!deleted) return
     setData((prev) => ({
       ...prev,
       quotes: prev.quotes.filter((q) => q.id !== id),
     }))
-    notifySuccess('Cotação excluída')
+    toast('Cotação excluída', {
+      description: deleted.supplier,
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            quotes: [...prev.quotes, deleted],
+          }))
+        },
+      },
+    })
+  }
+
+  const handleBatchDeleteNeeds = () => {
+    const deleted = data.purchaseNeeds.filter((n) => selectedNeedIds.has(n.id))
+    const deletedQuotes = data.quotes.filter((q) => selectedNeedIds.has(q.productId))
+    if (deleted.length === 0) return
+    setData((prev) => ({
+      ...prev,
+      purchaseNeeds: prev.purchaseNeeds.filter((n) => !selectedNeedIds.has(n.id)),
+      quotes: prev.quotes.filter((q) => !selectedNeedIds.has(q.productId)),
+    }))
+    toast(`${deleted.length} necessidade(s) excluída(s)`, {
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            purchaseNeeds: [...prev.purchaseNeeds, ...deleted],
+            quotes: [...prev.quotes, ...deletedQuotes],
+          }))
+        },
+      },
+    })
+    clearNeedSelection()
+  }
+
+  const handleBatchExportNeeds = () => {
+    exportPurchasesExcel(
+      {
+        ...data,
+        purchaseNeeds: data.purchaseNeeds.filter((n) => selectedNeedIds.has(n.id)),
+        quotes: [],
+      },
+      companyFilter,
+    )
+    clearNeedSelection()
+  }
+
+  const handleBatchDeleteQuotes = () => {
+    const deleted = data.quotes.filter((q) => selectedQuoteIds.has(q.id))
+    if (deleted.length === 0) return
+    setData((prev) => ({
+      ...prev,
+      quotes: prev.quotes.filter((q) => !selectedQuoteIds.has(q.id)),
+    }))
+    toast(`${deleted.length} cotação(ões) excluída(s)`, {
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            quotes: [...prev.quotes, ...deleted],
+          }))
+        },
+      },
+    })
+    clearQuoteSelection()
+  }
+
+  const handleBatchExportQuotes = () => {
+    exportPurchasesExcel(
+      {
+        ...data,
+        purchaseNeeds: [],
+        quotes: data.quotes.filter((q) => selectedQuoteIds.has(q.id)),
+      },
+      companyFilter,
+    )
+    clearQuoteSelection()
   }
 
   const handleUseQuote = (quote: Quote) => {
+    setUseQuoteTarget(quote)
+  }
+
+  const confirmUseQuote = (quote: Quote) => {
     const product = scoped.purchaseNeeds.find((p) => p.id === quote.productId)
     if (!product) {
       notifyInfo('Produto não encontrado')
-      return
-    }
-    if (!window.confirm(`Criar conta a pagar de ${formatCurrency(getQuoteTotal(quote))} para ${quote.supplier}?`)) {
       return
     }
 
@@ -238,6 +462,41 @@ export function PurchasesModule() {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={deleteNeedTarget !== null}
+        onOpenChange={() => setDeleteNeedTarget(null)}
+        title="Excluir necessidade"
+        description={
+          deleteNeedTarget && data.quotes.some((q) => q.productId === deleteNeedTarget)
+            ? 'Este produto possui cotações. Excluir mesmo assim?'
+            : 'Excluir esta necessidade de compra?'
+        }
+        confirmLabel="Excluir"
+        onConfirm={() => { if (deleteNeedTarget) confirmDeleteNeed(deleteNeedTarget) }}
+      />
+
+      <ConfirmDialog
+        open={deleteQuoteTarget !== null}
+        onOpenChange={() => setDeleteQuoteTarget(null)}
+        title="Excluir cotação"
+        description="Excluir esta cotação?"
+        confirmLabel="Excluir"
+        onConfirm={() => { if (deleteQuoteTarget) confirmDeleteQuote(deleteQuoteTarget) }}
+      />
+
+      <ConfirmDialog
+        open={useQuoteTarget !== null}
+        onOpenChange={() => setUseQuoteTarget(null)}
+        title="Usar cotação"
+        description={
+          useQuoteTarget
+            ? `Criar conta a pagar de ${formatCurrency(getQuoteTotal(useQuoteTarget))} para ${useQuoteTarget.supplier}?`
+            : ''
+        }
+        confirmLabel="Confirmar"
+        variant="default"
+        onConfirm={() => { if (useQuoteTarget) confirmUseQuote(useQuoteTarget) }}
+      />
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Compras e Fornecedores</h2>
@@ -245,10 +504,20 @@ export function PurchasesModule() {
             Necessidades, cotações comparativas e controle de entregas
           </p>
         </div>
-        <Button variant="outline" onClick={() => exportPurchasesExcel(data, companyFilter)}>
-          <Download className="mr-2 h-4 w-4" />
-          Exportar Excel
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => exportPurchasesExcel(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar Excel
+          </Button>
+          <Button variant="outline" onClick={() => exportPurchasesPDF(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar PDF
+          </Button>
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <FileSpreadsheet className="mr-2 h-4 w-4" />
+            Importar
+          </Button>
+        </div>
       </div>
 
       {/* Summary cards */}
@@ -359,25 +628,49 @@ export function PurchasesModule() {
           <Card>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/50">
-                      <th className="px-4 py-3 text-left font-medium">Produto</th>
-                      {showCompanyBadge && (
-                        <th className="px-4 py-3 text-left font-medium">Empresa</th>
-                      )}
-                      <th className="px-4 py-3 text-left font-medium">Categoria</th>
-                      <th className="px-4 py-3 text-right font-medium">Qtd.</th>
-                      <th className="px-4 py-3 text-left font-medium">Unidade</th>
-                      <th className="px-4 py-3 text-left font-medium">Status</th>
-                      <th className="px-4 py-3 text-left font-medium">Cotações</th>
-                      <th className="px-4 py-3 text-left font-medium">Criado em</th>
-                      <th className="px-4 py-3 text-right font-medium">Ações</th>
-                    </tr>
-                  </thead>
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/50">
+                        <th className="w-10 px-2 py-3">
+                          <Checkbox
+                            checked={needSelectAll ? true : needSomeSelected ? 'indeterminate' : false}
+                            onCheckedChange={toggleNeedSelectAll}
+                            aria-label="Selecionar todas"
+                          />
+                        </th>
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleNeedSort('productName')}>
+                          Produto<NeedSortIcon field="productName" />
+                        </th>
+                        {showCompanyBadge && (
+                          <th className="px-4 py-3 text-left font-medium">Empresa</th>
+                        )}
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleNeedSort('category')}>
+                          Categoria<NeedSortIcon field="category" />
+                        </th>
+                        <th className="cursor-pointer px-4 py-3 text-right font-medium hover:bg-muted" onClick={() => toggleNeedSort('quantity')}>
+                          Qtd.<NeedSortIcon field="quantity" />
+                        </th>
+                        <th className="px-4 py-3 text-left font-medium">Unidade</th>
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleNeedSort('status')}>
+                          Status<NeedSortIcon field="status" />
+                        </th>
+                        <th className="px-4 py-3 text-left font-medium">Cotações</th>
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleNeedSort('createdAt')}>
+                          Criado em<NeedSortIcon field="createdAt" />
+                        </th>
+                        <th className="px-4 py-3 text-right font-medium">Ações</th>
+                      </tr>
+                    </thead>
                   <tbody>
                     {filteredNeeds.map((need) => (
                       <tr key={need.id} className="border-b border-border/50 hover:bg-muted/30">
+                        <td className="w-10 px-2 py-3">
+                          <Checkbox
+                            checked={selectedNeedIds.has(need.id)}
+                            onCheckedChange={() => toggleNeedSelect(need.id)}
+                            aria-label={`Selecionar ${need.productName}`}
+                          />
+                        </td>
                         <td className="px-4 py-3">
                           <p className="font-medium">{need.productName}</p>
                           {need.notes && (
@@ -450,7 +743,7 @@ export function PurchasesModule() {
                     ))}
                     {filteredNeeds.length === 0 && (
                       <tr>
-                        <td colSpan={showCompanyBadge ? 9 : 8} className="px-4 py-12 text-center text-muted-foreground">
+                        <td colSpan={showCompanyBadge ? 10 : 9} className="px-4 py-12 text-center text-muted-foreground">
                           Nenhuma necessidade encontrada
                         </td>
                       </tr>
@@ -458,6 +751,22 @@ export function PurchasesModule() {
                   </tbody>
                 </table>
               </div>
+              <BatchActionsBar
+                selectedCount={selectedNeedIds.size}
+                onClear={clearNeedSelection}
+                actions={[
+                  {
+                    label: 'Excluir',
+                    variant: 'destructive',
+                    onClick: handleBatchDeleteNeeds,
+                  },
+                  {
+                    label: 'Exportar Selecionados',
+                    variant: 'outline',
+                    onClick: handleBatchExportNeeds,
+                  },
+                ]}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -559,22 +868,41 @@ export function PurchasesModule() {
           <Card>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/50">
-                      <th className="px-4 py-3 text-left font-medium">Produto</th>
-                      {showCompanyBadge && (
-                        <th className="px-4 py-3 text-left font-medium">Empresa</th>
-                      )}
-                      <th className="px-4 py-3 text-left font-medium">Fornecedor</th>
-                      <th className="px-4 py-3 text-right font-medium">Unit.</th>
-                      <th className="px-4 py-3 text-right font-medium">Qtd.</th>
-                      <th className="px-4 py-3 text-right font-medium">Total</th>
-                      <th className="px-4 py-3 text-left font-medium">Prazo</th>
-                      <th className="px-4 py-3 text-left font-medium">Validade</th>
-                      <th className="px-4 py-3 text-right font-medium">Ações</th>
-                    </tr>
-                  </thead>
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/50">
+                        <th className="w-10 px-2 py-3">
+                          <Checkbox
+                            checked={quoteSelectAll ? true : quoteSomeSelected ? 'indeterminate' : false}
+                            onCheckedChange={toggleQuoteSelectAll}
+                            aria-label="Selecionar todas"
+                          />
+                        </th>
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleQuoteSort('productId')}>
+                          Produto<QuoteSortIcon field="productId" />
+                        </th>
+                        {showCompanyBadge && (
+                          <th className="px-4 py-3 text-left font-medium">Empresa</th>
+                        )}
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleQuoteSort('supplier')}>
+                          Fornecedor<QuoteSortIcon field="supplier" />
+                        </th>
+                        <th className="cursor-pointer px-4 py-3 text-right font-medium hover:bg-muted" onClick={() => toggleQuoteSort('unitPrice')}>
+                          Unit.<QuoteSortIcon field="unitPrice" />
+                        </th>
+                        <th className="cursor-pointer px-4 py-3 text-right font-medium hover:bg-muted" onClick={() => toggleQuoteSort('quotedQuantity')}>
+                          Qtd.<QuoteSortIcon field="quotedQuantity" />
+                        </th>
+                        <th className="px-4 py-3 text-right font-medium">Total</th>
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleQuoteSort('deliveryDays')}>
+                          Prazo<QuoteSortIcon field="deliveryDays" />
+                        </th>
+                        <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleQuoteSort('validityDate')}>
+                          Validade<QuoteSortIcon field="validityDate" />
+                        </th>
+                        <th className="px-4 py-3 text-right font-medium">Ações</th>
+                      </tr>
+                    </thead>
                   <tbody>
                     {filteredQuotes.map((quote) => {
                       const cheapest = isCheapestQuote(scoped.quotes, quote)
@@ -586,6 +914,13 @@ export function PurchasesModule() {
                             cheapest && 'bg-success/5',
                           )}
                         >
+                          <td className="w-10 px-2 py-3">
+                            <Checkbox
+                              checked={selectedQuoteIds.has(quote.id)}
+                              onCheckedChange={() => toggleQuoteSelect(quote.id)}
+                              aria-label={`Selecionar cotação ${quote.supplier}`}
+                            />
+                          </td>
                           <td className="px-4 py-3">
                             <p className="font-medium">{getProductName(quote.productId)}</p>
                             {cheapest && (
@@ -646,7 +981,7 @@ export function PurchasesModule() {
                     })}
                     {filteredQuotes.length === 0 && (
                       <tr>
-                        <td colSpan={showCompanyBadge ? 9 : 8} className="px-4 py-12 text-center text-muted-foreground">
+                        <td colSpan={showCompanyBadge ? 10 : 9} className="px-4 py-12 text-center text-muted-foreground">
                           Nenhuma cotação encontrada
                         </td>
                       </tr>
@@ -654,6 +989,22 @@ export function PurchasesModule() {
                   </tbody>
                 </table>
               </div>
+              <BatchActionsBar
+                selectedCount={selectedQuoteIds.size}
+                onClear={clearQuoteSelection}
+                actions={[
+                  {
+                    label: 'Excluir',
+                    variant: 'destructive',
+                    onClick: handleBatchDeleteQuotes,
+                  },
+                  {
+                    label: 'Exportar Selecionados',
+                    variant: 'outline',
+                    onClick: handleBatchExportQuotes,
+                  },
+                ]}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -783,6 +1134,21 @@ export function PurchasesModule() {
         supplierSuggestions={allSupplierSuggestions}
         showCompanyField={showCompanyBadge}
         onSave={handleSaveQuote}
+      />
+
+      <SimpleExcelImport
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        title="Necessidades de Compra"
+        columns={[
+          { key: 'productName', label: 'Produto', required: true },
+          { key: 'category', label: 'Categoria' },
+          { key: 'quantity', label: 'Quantidade' },
+          { key: 'unit', label: 'Unidade' },
+          { key: 'status', label: 'Status' },
+          { key: 'notes', label: 'Observações' },
+        ]}
+        onImport={handleImportNeeds}
       />
     </div>
   )

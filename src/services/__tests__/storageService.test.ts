@@ -13,6 +13,9 @@ const mockData: AppData = {
   benefits: [],
   benefitHistory: [],
   exams: [],
+  recurringRules: [],
+  budgets: [],
+  timeRecords: [],
   notifications: [],
   initialized: true,
 }

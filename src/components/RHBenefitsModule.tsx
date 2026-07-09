@@ -13,6 +13,7 @@ import {
 import type { Benefit, Employee } from '@/types'
 import { useScopedData } from '@/context/DataContext'
 import { exportRHExcel } from '@/services/exportService'
+import { exportRHPDF } from '@/services/pdfService'
 import { CompanyBadge } from '@/components/common/CompanySelector'
 import {
   getBenefitStats,
@@ -23,6 +24,7 @@ import {
 import { formatDate, formatDateTime } from '@/utils/formatters'
 import { todayISO } from '@/utils/dateUtils'
 import { notifySuccess } from '@/services/notificationService'
+import { toast } from 'sonner'
 import { EmployeeFormDialog } from '@/components/rh/EmployeeFormDialog'
 import { BenefitFormDialog } from '@/components/rh/BenefitFormDialog'
 import { Button } from '@/components/ui/button'
@@ -37,6 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { cn } from '@/lib/utils'
 
 export function RHBenefitsModule() {
@@ -60,6 +63,9 @@ export function RHBenefitsModule() {
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
   const [editingBenefit, setEditingBenefit] = useState<Benefit | null>(null)
   const [defaultEmployeeId, setDefaultEmployeeId] = useState<string>()
+  const [deleteEmployeeTarget, setDeleteEmployeeTarget] = useState<string | null>(null)
+  const [deleteBenefitTarget, setDeleteBenefitTarget] = useState<string | null>(null)
+  const [deactivateBenefitTarget, setDeactivateBenefitTarget] = useState<Benefit | null>(null)
 
   const stats = useMemo(
     () => getBenefitStats(scoped.employees, scoped.benefits),
@@ -120,20 +126,32 @@ export function RHBenefitsModule() {
   }
 
   const handleDeleteEmployee = (id: string) => {
-    const benefitCount = data.benefits.filter((b) => b.employeeId === id).length
-    const msg =
-      benefitCount > 0
-        ? `Este colaborador possui ${benefitCount} benefício(s). Excluir mesmo assim?`
-        : 'Excluir este colaborador?'
-    if (!window.confirm(msg)) return
+    setDeleteEmployeeTarget(id)
+  }
 
+  const confirmDeleteEmployee = (id: string) => {
+    const deleted = data.employees.find((e) => e.id === id)
+    const deletedBenefits = data.benefits.filter((b) => b.employeeId === id)
+    if (!deleted) return
     setData((prev) => ({
       ...prev,
       employees: prev.employees.filter((e) => e.id !== id),
       benefits: prev.benefits.filter((b) => b.employeeId !== id),
     }))
     if (selectedEmployeeId === id) setSelectedEmployeeId(null)
-    notifySuccess('Colaborador excluído')
+    toast('Colaborador excluído', {
+      description: deleted.name,
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            employees: [...prev.employees, deleted],
+            benefits: [...prev.benefits, ...deletedBenefits],
+          }))
+        },
+      },
+    })
   }
 
   const handleSaveBenefit = (benefit: Benefit) => {
@@ -173,7 +191,10 @@ export function RHBenefitsModule() {
   }
 
   const handleDeactivateBenefit = (benefit: Benefit) => {
-    if (!window.confirm(`Inativar benefício "${benefit.type}"?`)) return
+    setDeactivateBenefitTarget(benefit)
+  }
+
+  const confirmDeactivateBenefit = (benefit: Benefit) => {
     const today = todayISO()
     setData((prev) => {
       const updated = {
@@ -196,12 +217,27 @@ export function RHBenefitsModule() {
   }
 
   const handleDeleteBenefit = (id: string) => {
-    if (!window.confirm('Excluir permanentemente este benefício?')) return
+    setDeleteBenefitTarget(id)
+  }
+
+  const confirmDeleteBenefit = (id: string) => {
+    const deleted = data.benefits.find((b) => b.id === id)
+    if (!deleted) return
     setData((prev) => ({
       ...prev,
       benefits: prev.benefits.filter((b) => b.id !== id),
     }))
-    notifySuccess('Benefício excluído')
+    toast('Benefício excluído', {
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            benefits: [...prev.benefits, deleted],
+          }))
+        },
+      },
+    })
   }
 
   const openNewBenefit = (employeeId?: string) => {
@@ -212,15 +248,52 @@ export function RHBenefitsModule() {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog
+        open={deleteEmployeeTarget !== null}
+        onOpenChange={() => setDeleteEmployeeTarget(null)}
+        title="Excluir colaborador"
+        description={
+          deleteEmployeeTarget && data.benefits.filter((b) => b.employeeId === deleteEmployeeTarget).length > 0
+            ? `Este colaborador possui ${data.benefits.filter((b) => b.employeeId === deleteEmployeeTarget).length} benefício(s). Excluir mesmo assim?`
+            : 'Excluir este colaborador?'
+        }
+        confirmLabel="Excluir"
+        onConfirm={() => { if (deleteEmployeeTarget) confirmDeleteEmployee(deleteEmployeeTarget) }}
+      />
+
+      <ConfirmDialog
+        open={deactivateBenefitTarget !== null}
+        onOpenChange={() => setDeactivateBenefitTarget(null)}
+        title="Inativar benefício"
+        description={deactivateBenefitTarget ? `Inativar benefício "${deactivateBenefitTarget.type}"?` : ''}
+        confirmLabel="Inativar"
+        variant="default"
+        onConfirm={() => { if (deactivateBenefitTarget) confirmDeactivateBenefit(deactivateBenefitTarget) }}
+      />
+
+      <ConfirmDialog
+        open={deleteBenefitTarget !== null}
+        onOpenChange={() => setDeleteBenefitTarget(null)}
+        title="Excluir benefício"
+        description="Excluir permanentemente este benefício?"
+        confirmLabel="Excluir"
+        onConfirm={() => { if (deleteBenefitTarget) confirmDeleteBenefit(deleteBenefitTarget) }}
+      />
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">RH — Benefícios</h2>
           <p className="text-muted-foreground">Colaboradores, benefícios e histórico de alterações</p>
         </div>
-        <Button variant="outline" onClick={() => exportRHExcel(data, companyFilter)}>
-          <Download className="mr-2 h-4 w-4" />
-          Exportar Excel
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => exportRHExcel(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar Excel
+          </Button>
+          <Button variant="outline" onClick={() => exportRHPDF(data, companyFilter)}>
+            <Download className="mr-2 h-4 w-4" />
+            Exportar PDF
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-4">
@@ -321,10 +394,21 @@ export function RHBenefitsModule() {
                             onClick={() => setSelectedEmployeeId(emp.id)}
                           >
                             <td className="px-4 py-3">
-                              <p className="font-medium">{emp.name}</p>
-                              {emp.email && (
-                                <p className="text-xs text-muted-foreground">{emp.email}</p>
-                              )}
+                              <div className="flex items-center gap-3">
+                                {emp.photo ? (
+                                  <img src={emp.photo} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                                ) : (
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs text-muted-foreground">
+                                    {emp.name.charAt(0).toUpperCase()}
+                                  </div>
+                                )}
+                                <div>
+                                  <p className="font-medium">{emp.name}</p>
+                                  {emp.email && (
+                                    <p className="text-xs text-muted-foreground">{emp.email}</p>
+                                  )}
+                                </div>
+                              </div>
                             </td>
                             {showCompanyBadge && (
                               <td className="px-4 py-3">
