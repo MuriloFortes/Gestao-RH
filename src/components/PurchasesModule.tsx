@@ -5,6 +5,7 @@ import {
   ArrowUpDown,
   CheckCircle2,
   Download,
+  FileSpreadsheet,
   Package,
   Pencil,
   Plus,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react'
 import type { PurchaseCategory, PurchaseNeed, PurchaseStatus, Quote } from '@/types'
 import { useScopedData } from '@/context/DataContext'
+import { generateId } from '@/lib/utils'
 import { exportPurchasesExcel } from '@/services/exportService'
 import { exportPurchasesPDF } from '@/services/pdfService'
 import { CompanyBadge } from '@/components/common/CompanySelector'
@@ -37,6 +39,7 @@ import { notifyInfo, notifySuccess } from '@/services/notificationService'
 import { toast } from 'sonner'
 import { PurchaseNeedFormDialog } from '@/components/purchases/PurchaseNeedFormDialog'
 import { QuoteFormDialog } from '@/components/purchases/QuoteFormDialog'
+import { SimpleExcelImport } from '@/components/common/SimpleExcelImport'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -50,6 +53,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Checkbox } from '@/components/ui/checkbox'
+import { BatchActionsBar } from '@/components/common/BatchActionsBar'
 import { cn } from '@/lib/utils'
 
 const purchaseStatusVariant: Record<
@@ -92,12 +97,33 @@ export function PurchasesModule() {
 
   const [needFormOpen, setNeedFormOpen] = useState(false)
   const [quoteFormOpen, setQuoteFormOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [editingNeed, setEditingNeed] = useState<PurchaseNeed | null>(null)
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null)
   const [defaultProductId, setDefaultProductId] = useState<string>()
   const [deleteNeedTarget, setDeleteNeedTarget] = useState<string | null>(null)
   const [deleteQuoteTarget, setDeleteQuoteTarget] = useState<string | null>(null)
   const [useQuoteTarget, setUseQuoteTarget] = useState<Quote | null>(null)
+  const [selectedNeedIds, setSelectedNeedIds] = useState<Set<string>>(new Set())
+  const [selectedQuoteIds, setSelectedQuoteIds] = useState<Set<string>>(new Set())
+
+  const toggleNeedSelect = (id: string) => {
+    setSelectedNeedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleQuoteSelect = (id: string) => {
+    setSelectedQuoteIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   const suppliers = useMemo(
     () => getUniqueSuppliersFromQuotes(scoped.quotes),
@@ -144,6 +170,24 @@ export function PurchasesModule() {
         return quoteSortDir === 'asc' ? cmp : -cmp
       })
   }, [scoped.quotes, quoteProductFilter, quoteSupplierFilter, quoteSortField, quoteSortDir])
+
+  const needSelectAll = filteredNeeds.length > 0 && filteredNeeds.every((n) => selectedNeedIds.has(n.id))
+  const needSomeSelected = filteredNeeds.some((n) => selectedNeedIds.has(n.id))
+  const quoteSelectAll = filteredQuotes.length > 0 && filteredQuotes.every((q) => selectedQuoteIds.has(q.id))
+  const quoteSomeSelected = filteredQuotes.some((q) => selectedQuoteIds.has(q.id))
+
+  const toggleNeedSelectAll = () => {
+    if (needSelectAll) setSelectedNeedIds(new Set())
+    else setSelectedNeedIds(new Set(filteredNeeds.map((n) => n.id)))
+  }
+
+  const toggleQuoteSelectAll = () => {
+    if (quoteSelectAll) setSelectedQuoteIds(new Set())
+    else setSelectedQuoteIds(new Set(filteredQuotes.map((q) => q.id)))
+  }
+
+  const clearNeedSelection = () => setSelectedNeedIds(new Set())
+  const clearQuoteSelection = () => setSelectedQuoteIds(new Set())
 
   const comparisonQuotes = useMemo(() => {
     if (!compareProductId || compareProductId === 'none') return []
@@ -206,6 +250,25 @@ export function PurchasesModule() {
         : [...prev.purchaseNeeds, saved],
     }))
     notifySuccess(isEdit ? 'Necessidade atualizada' : 'Necessidade adicionada')
+  }
+
+  const handleImportNeeds = (rows: Record<string, string>[], mode: 'replace' | 'append') => {
+    const needs: PurchaseNeed[] = rows.map((r) => ({
+      id: generateId(),
+      companyId: resolveCompanyId(),
+      productName: r.produto || r.productName || '',
+      category: (r.categoria || r.category || 'outros') as PurchaseCategory,
+      quantity: Number(r.quantidade || r.quantity || 0),
+      unit: r.unidade || r.unit || 'un',
+      status: (r.status || 'nao_comprado') as PurchaseStatus,
+      createdAt: todayISO(),
+      notes: r.observacoes || r.notes || undefined,
+    }))
+    setData((prev) => ({
+      ...prev,
+      purchaseNeeds: mode === 'replace' ? needs : [...prev.purchaseNeeds, ...needs],
+    }))
+    notifySuccess(`${needs.length} necessidade(s) importada(s)`)
   }
 
   const handleDeleteNeed = (id: string) => {
@@ -279,6 +342,75 @@ export function PurchasesModule() {
         },
       },
     })
+  }
+
+  const handleBatchDeleteNeeds = () => {
+    const deleted = data.purchaseNeeds.filter((n) => selectedNeedIds.has(n.id))
+    const deletedQuotes = data.quotes.filter((q) => selectedNeedIds.has(q.productId))
+    if (deleted.length === 0) return
+    setData((prev) => ({
+      ...prev,
+      purchaseNeeds: prev.purchaseNeeds.filter((n) => !selectedNeedIds.has(n.id)),
+      quotes: prev.quotes.filter((q) => !selectedNeedIds.has(q.productId)),
+    }))
+    toast(`${deleted.length} necessidade(s) excluída(s)`, {
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            purchaseNeeds: [...prev.purchaseNeeds, ...deleted],
+            quotes: [...prev.quotes, ...deletedQuotes],
+          }))
+        },
+      },
+    })
+    clearNeedSelection()
+  }
+
+  const handleBatchExportNeeds = () => {
+    exportPurchasesExcel(
+      {
+        ...data,
+        purchaseNeeds: data.purchaseNeeds.filter((n) => selectedNeedIds.has(n.id)),
+        quotes: [],
+      },
+      companyFilter,
+    )
+    clearNeedSelection()
+  }
+
+  const handleBatchDeleteQuotes = () => {
+    const deleted = data.quotes.filter((q) => selectedQuoteIds.has(q.id))
+    if (deleted.length === 0) return
+    setData((prev) => ({
+      ...prev,
+      quotes: prev.quotes.filter((q) => !selectedQuoteIds.has(q.id)),
+    }))
+    toast(`${deleted.length} cotação(ões) excluída(s)`, {
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          setData((prev) => ({
+            ...prev,
+            quotes: [...prev.quotes, ...deleted],
+          }))
+        },
+      },
+    })
+    clearQuoteSelection()
+  }
+
+  const handleBatchExportQuotes = () => {
+    exportPurchasesExcel(
+      {
+        ...data,
+        purchaseNeeds: [],
+        quotes: data.quotes.filter((q) => selectedQuoteIds.has(q.id)),
+      },
+      companyFilter,
+    )
+    clearQuoteSelection()
   }
 
   const handleUseQuote = (quote: Quote) => {
@@ -380,6 +512,10 @@ export function PurchasesModule() {
           <Button variant="outline" onClick={() => exportPurchasesPDF(data, companyFilter)}>
             <Download className="mr-2 h-4 w-4" />
             Exportar PDF
+          </Button>
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <FileSpreadsheet className="mr-2 h-4 w-4" />
+            Importar
           </Button>
         </div>
       </div>
@@ -495,6 +631,13 @@ export function PurchasesModule() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-border bg-muted/50">
+                        <th className="w-10 px-2 py-3">
+                          <Checkbox
+                            checked={needSelectAll ? true : needSomeSelected ? 'indeterminate' : false}
+                            onCheckedChange={toggleNeedSelectAll}
+                            aria-label="Selecionar todas"
+                          />
+                        </th>
                         <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleNeedSort('productName')}>
                           Produto<NeedSortIcon field="productName" />
                         </th>
@@ -521,6 +664,13 @@ export function PurchasesModule() {
                   <tbody>
                     {filteredNeeds.map((need) => (
                       <tr key={need.id} className="border-b border-border/50 hover:bg-muted/30">
+                        <td className="w-10 px-2 py-3">
+                          <Checkbox
+                            checked={selectedNeedIds.has(need.id)}
+                            onCheckedChange={() => toggleNeedSelect(need.id)}
+                            aria-label={`Selecionar ${need.productName}`}
+                          />
+                        </td>
                         <td className="px-4 py-3">
                           <p className="font-medium">{need.productName}</p>
                           {need.notes && (
@@ -593,7 +743,7 @@ export function PurchasesModule() {
                     ))}
                     {filteredNeeds.length === 0 && (
                       <tr>
-                        <td colSpan={showCompanyBadge ? 9 : 8} className="px-4 py-12 text-center text-muted-foreground">
+                        <td colSpan={showCompanyBadge ? 10 : 9} className="px-4 py-12 text-center text-muted-foreground">
                           Nenhuma necessidade encontrada
                         </td>
                       </tr>
@@ -601,6 +751,22 @@ export function PurchasesModule() {
                   </tbody>
                 </table>
               </div>
+              <BatchActionsBar
+                selectedCount={selectedNeedIds.size}
+                onClear={clearNeedSelection}
+                actions={[
+                  {
+                    label: 'Excluir',
+                    variant: 'destructive',
+                    onClick: handleBatchDeleteNeeds,
+                  },
+                  {
+                    label: 'Exportar Selecionados',
+                    variant: 'outline',
+                    onClick: handleBatchExportNeeds,
+                  },
+                ]}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -705,6 +871,13 @@ export function PurchasesModule() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-border bg-muted/50">
+                        <th className="w-10 px-2 py-3">
+                          <Checkbox
+                            checked={quoteSelectAll ? true : quoteSomeSelected ? 'indeterminate' : false}
+                            onCheckedChange={toggleQuoteSelectAll}
+                            aria-label="Selecionar todas"
+                          />
+                        </th>
                         <th className="cursor-pointer px-4 py-3 text-left font-medium hover:bg-muted" onClick={() => toggleQuoteSort('productId')}>
                           Produto<QuoteSortIcon field="productId" />
                         </th>
@@ -741,6 +914,13 @@ export function PurchasesModule() {
                             cheapest && 'bg-success/5',
                           )}
                         >
+                          <td className="w-10 px-2 py-3">
+                            <Checkbox
+                              checked={selectedQuoteIds.has(quote.id)}
+                              onCheckedChange={() => toggleQuoteSelect(quote.id)}
+                              aria-label={`Selecionar cotação ${quote.supplier}`}
+                            />
+                          </td>
                           <td className="px-4 py-3">
                             <p className="font-medium">{getProductName(quote.productId)}</p>
                             {cheapest && (
@@ -801,7 +981,7 @@ export function PurchasesModule() {
                     })}
                     {filteredQuotes.length === 0 && (
                       <tr>
-                        <td colSpan={showCompanyBadge ? 9 : 8} className="px-4 py-12 text-center text-muted-foreground">
+                        <td colSpan={showCompanyBadge ? 10 : 9} className="px-4 py-12 text-center text-muted-foreground">
                           Nenhuma cotação encontrada
                         </td>
                       </tr>
@@ -809,6 +989,22 @@ export function PurchasesModule() {
                   </tbody>
                 </table>
               </div>
+              <BatchActionsBar
+                selectedCount={selectedQuoteIds.size}
+                onClear={clearQuoteSelection}
+                actions={[
+                  {
+                    label: 'Excluir',
+                    variant: 'destructive',
+                    onClick: handleBatchDeleteQuotes,
+                  },
+                  {
+                    label: 'Exportar Selecionados',
+                    variant: 'outline',
+                    onClick: handleBatchExportQuotes,
+                  },
+                ]}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -938,6 +1134,21 @@ export function PurchasesModule() {
         supplierSuggestions={allSupplierSuggestions}
         showCompanyField={showCompanyBadge}
         onSave={handleSaveQuote}
+      />
+
+      <SimpleExcelImport
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        title="Necessidades de Compra"
+        columns={[
+          { key: 'productName', label: 'Produto', required: true },
+          { key: 'category', label: 'Categoria' },
+          { key: 'quantity', label: 'Quantidade' },
+          { key: 'unit', label: 'Unidade' },
+          { key: 'status', label: 'Status' },
+          { key: 'notes', label: 'Observações' },
+        ]}
+        onImport={handleImportNeeds}
       />
     </div>
   )

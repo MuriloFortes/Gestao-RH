@@ -4,12 +4,7 @@ import { toast } from 'sonner'
 export function showStartupToasts(notifications: AppNotification[]): void {
   const unread = notifications.filter((n) => !n.read && !n.ignored)
 
-  if (unread.length === 0) {
-    toast.success('Sistema carregado', {
-      description: 'Nenhum alerta pendente no momento.',
-    })
-    return
-  }
+  if (unread.length === 0) return
 
   const overdue = unread.filter(
     (n) => n.type === 'pagamento_vencido' || n.type === 'recebimento_vencido',

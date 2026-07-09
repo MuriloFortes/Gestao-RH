@@ -18,7 +18,8 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { formatDateTime } from '@/utils/formatters'
 import { cn } from '@/lib/utils'
-import type { NotificationType } from '@/types'
+import type { NotificationType, NavItem } from '@/types'
+import { useNavigate } from '@/context/NavigationContext'
 
 const iconMap: Record<NotificationType, typeof Bell> = {
   pagamento_vencido: Wallet,
@@ -49,6 +50,23 @@ export function NotificationBell() {
     markNotificationIgnored,
     markAllNotificationsRead,
   } = useData()
+  const navigate = useNavigate()
+
+  const navMap: Record<NotificationType, NavItem> = {
+    pagamento_vencido: 'finance',
+    recebimento_vencido: 'finance',
+    entrega_hoje: 'purchases',
+    exame_hoje: 'rh-exams',
+    cotacao_vencendo: 'purchases',
+    estoque_baixo: 'inventory',
+    info: 'dashboard',
+  }
+
+  const handleNotificationClick = (notification: typeof notifications[0]) => {
+    markNotificationRead(notification.id)
+    setOpen(false)
+    navigate(navMap[notification.type])
+  }
 
   const recent = notifications
     .filter((n) => !n.ignored)
@@ -109,9 +127,10 @@ export function NotificationBell() {
                       <div
                         key={notification.id}
                         className={cn(
-                          'flex gap-3 p-4 transition-colors',
+                          'flex cursor-pointer gap-3 p-4 transition-colors hover:bg-accent',
                           !notification.read && 'bg-accent/50',
                         )}
+                        onClick={() => handleNotificationClick(notification)}
                       >
                         <div
                           className={cn(

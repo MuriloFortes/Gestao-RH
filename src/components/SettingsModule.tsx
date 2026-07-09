@@ -8,6 +8,7 @@ import { clearAllData, exportBackup, importBackup } from '@/services/storageServ
 import { generateSampleSpreadsheet } from '@/services/excelService'
 import { notifyError, notifySuccess } from '@/services/notificationService'
 import { CompanyFormDialog } from '@/components/common/CompanyFormDialog'
+import { AppearanceSettings } from '@/components/AppearanceSettings'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -275,6 +276,8 @@ export function SettingsModule() {
           </CardContent>
         </Card>
       </div>
+
+      <AppearanceSettings />
 
       <Card className="border-destructive/30">
         <CardHeader>

@@ -151,6 +151,10 @@ export function ensureMultiCompany(data: AppData): AppData {
       const emp = data.employees.find((e) => e.id === ex.employeeId)
       return { ...ex, companyId: ex.companyId ?? emp?.companyId ?? primaryId }
     }),
+    timeRecords: data.timeRecords.map((tr) => {
+      const emp = data.employees.find((e) => e.id === tr.employeeId)
+      return { ...tr, companyId: tr.companyId ?? emp?.companyId ?? primaryId }
+    }),
     benefitHistory: data.benefitHistory,
     notifications: data.notifications,
     initialized: data.initialized ?? true,
@@ -170,6 +174,10 @@ export function ensureMultiCompany(data: AppData): AppData {
     exams: withIds.exams.map((ex) => {
       const emp = withIds.employees.find((e) => e.id === ex.employeeId)
       return { ...ex, companyId: emp?.companyId ?? ex.companyId ?? primaryId }
+    }),
+    timeRecords: withIds.timeRecords.map((tr) => {
+      const emp = withIds.employees.find((e) => e.id === tr.employeeId)
+      return { ...tr, companyId: emp?.companyId ?? tr.companyId ?? primaryId }
     }),
     stockMovements: withIds.stockMovements.map((m) => {
       const item = withIds.inventoryItems.find((i) => i.id === m.itemId)

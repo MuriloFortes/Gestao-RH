@@ -394,10 +394,21 @@ export function RHBenefitsModule() {
                             onClick={() => setSelectedEmployeeId(emp.id)}
                           >
                             <td className="px-4 py-3">
-                              <p className="font-medium">{emp.name}</p>
-                              {emp.email && (
-                                <p className="text-xs text-muted-foreground">{emp.email}</p>
-                              )}
+                              <div className="flex items-center gap-3">
+                                {emp.photo ? (
+                                  <img src={emp.photo} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                                ) : (
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs text-muted-foreground">
+                                    {emp.name.charAt(0).toUpperCase()}
+                                  </div>
+                                )}
+                                <div>
+                                  <p className="font-medium">{emp.name}</p>
+                                  {emp.email && (
+                                    <p className="text-xs text-muted-foreground">{emp.email}</p>
+                                  )}
+                                </div>
+                              </div>
                             </td>
                             {showCompanyBadge && (
                               <td className="px-4 py-3">

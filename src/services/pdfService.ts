@@ -66,20 +66,20 @@ export function exportDashboardPDF(data: AppData, filter: string = 'all'): void 
     let y = 36
 
     const summaryRows: [string, string][] = [
-      ['Total de transações', String(data.transactions.length)],
+      ['Total de transações', String(data.transactions.filter((t) => filter === 'all' || t.companyId === filter).length)],
       ['A pagar (pendente)', formatCurrency(
-        data.transactions.filter((t) => t.type === 'pagar' && t.status === 'pendente')
+        data.transactions.filter((t) => (filter === 'all' || t.companyId === filter) && t.type === 'pagar' && t.status === 'pendente')
           .reduce((s, t) => s + t.value, 0),
       )],
       ['A receber (pendente)', formatCurrency(
-        data.transactions.filter((t) => t.type === 'receber' && t.status === 'pendente')
+        data.transactions.filter((t) => (filter === 'all' || t.companyId === filter) && t.type === 'receber' && t.status === 'pendente')
           .reduce((s, t) => s + t.value, 0),
       )],
-      ['Necessidades de compra', String(data.purchaseNeeds.length)],
-      ['Cotações ativas', String(data.quotes.length)],
-      ['Itens em estoque', String(data.inventoryItems.length)],
-      ['Colaboradores ativos', String(data.employees.filter((e) => e.status === 'ativo').length)],
-      ['Exames agendados', String(data.exams.filter((e) => e.status === 'agendado').length)],
+      ['Necessidades de compra', String(data.purchaseNeeds.filter((p) => filter === 'all' || p.companyId === filter).length)],
+      ['Cotações ativas', String(data.quotes.filter((q) => filter === 'all' || q.companyId === filter).length)],
+      ['Itens em estoque', String(data.inventoryItems.filter((i) => filter === 'all' || i.companyId === filter).length)],
+      ['Colaboradores ativos', String(data.employees.filter((e) => e.status === 'ativo' && (filter === 'all' || e.companyId === filter)).length)],
+      ['Exames agendados', String(data.exams.filter((e) => e.status === 'agendado' && (filter === 'all' || e.companyId === filter)).length)],
     ]
 
     writeTable(doc, {

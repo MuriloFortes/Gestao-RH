@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Employee, EmployeeStatus } from '@/types'
 import { CompanyField } from '@/components/common/CompanyField'
 import { useData } from '@/context/DataContext'
@@ -8,6 +8,7 @@ import { isValidEmail } from '@/utils/validators'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Camera, Trash2, Upload } from 'lucide-react'
 import {
   Select,
   SelectContent,
@@ -24,6 +25,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 
+const MAX_PHOTO_SIZE = 2 * 1024 * 1024 // 2MB
+
 interface EmployeeFormData {
   companyId: string
   name: string
@@ -31,6 +34,7 @@ interface EmployeeFormData {
   admissionDate: string
   email: string
   status: EmployeeStatus
+  photo: string
 }
 
 const emptyForm = (companyId: string): EmployeeFormData => ({
@@ -40,6 +44,7 @@ const emptyForm = (companyId: string): EmployeeFormData => ({
   admissionDate: todayISO(),
   email: '',
   status: 'ativo',
+  photo: '',
 })
 
 interface EmployeeFormDialogProps {
@@ -58,6 +63,7 @@ function toForm(employee: Employee): EmployeeFormData {
     admissionDate: employee.admissionDate,
     email: employee.email ?? '',
     status: employee.status,
+    photo: employee.photo ?? '',
   }
 }
 
@@ -71,6 +77,16 @@ export function EmployeeFormDialog({
   const { resolveCompanyId } = useData()
   const [form, setForm] = useState<EmployeeFormData>(emptyForm(''))
   const [errors, setErrors] = useState<Partial<Record<keyof EmployeeFormData, string>>>({})
+  const [photoError, setPhotoError] = useState('')
+  const photoInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (open) {
+      setForm(employee ? toForm(employee) : emptyForm(resolveCompanyId()))
+      setErrors({})
+      setPhotoError('')
+    }
+  }, [open, employee, resolveCompanyId])
 
   useEffect(() => {
     if (open) {
@@ -78,6 +94,29 @@ export function EmployeeFormDialog({
       setErrors({})
     }
   }, [open, employee, resolveCompanyId])
+
+  const handlePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setPhotoError('Formato permitido: JPG, PNG, WebP')
+      return
+    }
+    if (file.size > MAX_PHOTO_SIZE) {
+      setPhotoError('Foto deve ter no máximo 2MB')
+      return
+    }
+    setPhotoError('')
+    const reader = new FileReader()
+    reader.onload = () => update('photo', reader.result as string)
+    reader.readAsDataURL(file)
+  }
+
+  const removePhoto = () => {
+    update('photo', '')
+    setPhotoError('')
+    if (photoInputRef.current) photoInputRef.current.value = ''
+  }
 
   const update = (field: keyof EmployeeFormData, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }))
@@ -104,6 +143,7 @@ export function EmployeeFormDialog({
       role: form.role.trim(),
       admissionDate: form.admissionDate,
       email: form.email.trim() || undefined,
+      photo: form.photo || undefined,
       status: form.status,
     })
     onOpenChange(false)
@@ -170,6 +210,40 @@ export function EmployeeFormDialog({
               onChange={(e) => update('email', e.target.value)}
             />
             {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
+          </div>
+
+          <div className="space-y-2">
+            <Label>Foto (opcional)</Label>
+            <div className="flex items-center gap-4">
+              <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted">
+                {form.photo ? (
+                  <img src={form.photo} alt="Preview" className="h-full w-full object-cover" />
+                ) : (
+                  <Camera className="h-6 w-6 text-muted-foreground" />
+                )}
+              </div>
+              <div className="flex flex-col gap-2">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handlePhoto}
+                  className="hidden"
+                  id="photo-upload"
+                />
+                <Button type="button" variant="outline" size="sm" onClick={() => photoInputRef.current?.click()}>
+                  <Upload className="h-3 w-3" />
+                  {form.photo ? 'Trocar foto' : 'Adicionar foto'}
+                </Button>
+                {form.photo && (
+                  <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={removePhoto}>
+                    <Trash2 className="h-3 w-3" />
+                    Remover
+                  </Button>
+                )}
+              </div>
+            </div>
+            {photoError && <p className="text-xs text-destructive">{photoError}</p>}
           </div>
 
           <DialogFooter>

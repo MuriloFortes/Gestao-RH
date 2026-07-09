@@ -358,6 +358,8 @@ function createSeedData(): AppData {
         clinic: 'Clínica Ocupacional Saúde',
       },
     ],
+    budgets: [],
+    timeRecords: [],
     notifications: [],
   }
   return ensureMultiCompany(base as unknown as AppData)
@@ -375,6 +377,9 @@ export function normalizeAppData(data: Partial<AppData> & Record<string, unknown
     benefits: (data.benefits as AppData['benefits']) ?? [],
     benefitHistory: (data.benefitHistory as AppData['benefitHistory']) ?? [],
     exams: (data.exams as AppData['exams']) ?? [],
+    recurringRules: (data.recurringRules as AppData['recurringRules']) ?? [],
+    budgets: (data.budgets as AppData['budgets']) ?? [],
+    timeRecords: (data.timeRecords as AppData['timeRecords']) ?? [],
     notifications: (data.notifications as AppData['notifications']) ?? [],
     initialized: data.initialized ?? true,
   }

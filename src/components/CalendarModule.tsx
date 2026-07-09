@@ -1,11 +1,16 @@
 import { useMemo, useState } from 'react'
 import {
+  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   Calendar as CalendarIcon,
   Clock,
+  DollarSign,
+  ListChecks,
 } from 'lucide-react'
 import { useScopedData } from '@/context/DataContext'
+import { useNavigate } from '@/context/NavigationContext'
+import type { CalendarEventType, NavItem } from '@/types'
 import {
   getCalendarEvents,
   buildMonthDays,
@@ -24,6 +29,16 @@ import { cn } from '@/lib/utils'
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 
+const EVENT_ORDER: Record<string, number> = {
+  pagamento: 0,
+  recebimento: 1,
+  exame: 2,
+  entrega: 3,
+  cotacao: 4,
+  movimento_estoque: 5,
+  vencimento_beneficio: 6,
+}
+
 function getStatusBadge(status: string) {
   if (status === 'pago' || status === 'realizado' || status === 'recebida')
     return <Badge variant="success" className="text-[10px]">OK</Badge>
@@ -36,7 +51,23 @@ function getStatusBadge(status: string) {
 
 export function CalendarModule() {
   const { data, companyFilter, showCompanyBadge } = useScopedData()
+  const navigate = useNavigate()
   const today = todayISO()
+
+  const eventNavMap: Record<string, NavItem> = {
+    pagamento: 'finance',
+    recebimento: 'finance',
+    exame: 'rh-exams',
+    entrega: 'purchases',
+    cotacao: 'purchases',
+    movimento_estoque: 'inventory',
+    vencimento_beneficio: 'rh-benefits',
+  }
+
+  const handleEventClick = (type: string) => {
+    const target = eventNavMap[type]
+    if (target) navigate(target)
+  }
   const [viewDate, setViewDate] = useState(() => {
     const now = new Date()
     return { year: now.getFullYear(), month: now.getMonth() }
@@ -55,12 +86,33 @@ export function CalendarModule() {
   const selectedDayEvents = useMemo(() => {
     return allEvents
       .filter((e) => e.date === selectedDate)
-      .sort((a, b) => a.type.localeCompare(b.type))
+      .sort((a, b) => (EVENT_ORDER[a.type] ?? 99) - (EVENT_ORDER[b.type] ?? 99))
   }, [selectedDate, allEvents])
 
-  const todayEventsCount = useMemo(
-    () => allEvents.filter((e) => e.date === today && e.status !== 'pago' && e.status !== 'realizado' && e.status !== 'recebida').length,
+  const todayEvents = useMemo(
+    () => allEvents.filter((e) => e.date === today),
     [allEvents, today],
+  )
+
+  const todayPending = useMemo(
+    () => todayEvents.filter((e) => e.status !== 'pago' && e.status !== 'realizado' && e.status !== 'recebida'),
+    [todayEvents],
+  )
+
+  const todayFinancials = useMemo(() => {
+    const txToday = data.transactions.filter((t) =>
+      (companyFilter === 'all' || t.companyId === companyFilter) &&
+      t.dueDate === today,
+    )
+    return {
+      pagar: txToday.filter((t) => t.type === 'pagar' && t.status === 'pendente').reduce((s, t) => s + t.value, 0),
+      receber: txToday.filter((t) => t.type === 'receber' && t.status === 'pendente').reduce((s, t) => s + t.value, 0),
+    }
+  }, [data.transactions, companyFilter, today])
+
+  const overdueCount = useMemo(
+    () => allEvents.filter((e) => e.status === 'vencido' || e.status === 'atrasada').length,
+    [allEvents],
   )
 
   const upcomingCount = useMemo(
@@ -130,11 +182,69 @@ export function CalendarModule() {
         </div>
       </div>
 
-      {todayEventsCount > 0 && (
-        <div className="rounded-lg border border-warning/30 bg-warning/5 p-3">
-          <p className="text-sm font-medium text-yellow-800">
-            {todayEventsCount} evento(s) pendente(s) para hoje
-          </p>
+      {/* Quick stats */}
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Card className={cn(todayPending.length > 0 && 'border-l-4 border-l-warning', 'cursor-pointer')} onClick={() => navigate('dashboard')}>
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center gap-1">
+              <Clock className="h-3 w-3" /> Hoje
+            </CardDescription>
+            <CardTitle className="text-2xl">{todayPending.length}</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card className={cn(overdueCount > 0 && 'border-l-4 border-l-destructive', 'cursor-pointer')} onClick={() => navigate('finance')}>
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center gap-1">
+              <AlertTriangle className="h-3 w-3" /> Vencidos
+            </CardDescription>
+            <CardTitle className={cn('text-2xl', overdueCount > 0 && 'text-destructive')}>{overdueCount}</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card className="cursor-pointer" onClick={() => navigate('finance')}>
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center gap-1">
+              <DollarSign className="h-3 w-3" /> A pagar hoje
+            </CardDescription>
+            <CardTitle className="text-2xl text-destructive">{formatCurrency(todayFinancials.pagar)}</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card className="cursor-pointer" onClick={() => navigate('finance')}>
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center gap-1">
+              <DollarSign className="h-3 w-3" /> A receber hoje
+            </CardDescription>
+            <CardTitle className="text-2xl text-success">{formatCurrency(todayFinancials.receber)}</CardTitle>
+          </CardHeader>
+        </Card>
+      </div>
+
+      {/* Today's detailed banner */}
+      {todayPending.length > 0 && (
+        <div className="rounded-lg border border-warning/30 bg-warning/5 p-4">
+          <div className="flex items-start justify-between">
+            <div>
+              <p className="text-sm font-medium">
+                {todayPending.length} pendente(s) para hoje
+              </p>
+              <div className="mt-2 space-y-1">
+                {todayPending.slice(0, 5).map((ev) => {
+                  const cfg = getEventTypeConfig(ev.type)
+                  return (
+                    <div key={ev.id} className="flex items-center gap-2 text-xs">
+                      <span className={cn('h-2 w-2 rounded-full shrink-0', cfg.color.replace('text-', 'bg-'))} />
+                      <span className="truncate">{ev.title}</span>
+                      <span className="text-muted-foreground truncate">{ev.description}</span>
+                    </div>
+                  )
+                })}
+                {todayPending.length > 5 && (
+                  <p className="text-xs text-muted-foreground">
+                    +{todayPending.length - 5} outro(s)
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -181,6 +291,7 @@ export function CalendarModule() {
                 const active = selectedDate === day.dateStr
                 const hasEvents = day.isCurrentMonth && day.totalCount > 0
                 const hasOverdue = day.events.some((e) => e.status === 'vencido' || e.status === 'atrasada')
+                const overdueList = day.events.filter((e) => e.status === 'vencido' || e.status === 'atrasada')
                 return (
                   <button
                     key={day.dateStr}
@@ -192,16 +303,22 @@ export function CalendarModule() {
                       !day.isCurrentMonth && 'text-muted-foreground/20',
                       day.isCurrentMonth && 'hover:bg-muted',
                       active && 'ring-2 ring-primary ring-offset-1',
-                      day.isToday && day.isCurrentMonth && 'bg-amber-50',
+                      day.isToday && day.isCurrentMonth && 'ring-2 ring-amber-400 ring-offset-1 bg-amber-50',
                       hasEvents && day.isCurrentMonth && !active && 'border border-border/80',
                       hasOverdue && 'border-destructive/30 bg-destructive/[0.03]',
                     )}
+                    style={day.isToday ? { backgroundColor: 'var(--color-accent)' } : undefined}
                   >
                     <span className={cn(
-                      'flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium',
-                      day.isToday && day.isCurrentMonth && 'bg-amber-500 text-white',
+                      'flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium relative',
+                      day.isToday && day.isCurrentMonth && 'bg-amber-500 text-white font-bold',
                     )}>
                       {day.date.getDate()}
+                      {overdueList.length > 0 && (
+                        <span className="absolute -right-1 -top-1 flex h-3 w-3 items-center justify-center rounded-full bg-destructive text-[7px] font-bold text-white">
+                          !
+                        </span>
+                      )}
                     </span>
                     {hasEvents && (
                       <div className="flex flex-wrap justify-center gap-[2px] px-0.5">
@@ -221,8 +338,7 @@ export function CalendarModule() {
                                   .replace('text-purple-600', 'bg-purple-500')
                                   .replace('text-orange-600', 'bg-orange-500')
                                   .replace('text-teal-600', 'bg-teal-500')
-                                  .replace('text-pink-600', 'bg-pink-500')
-                                  .replace('text-', 'bg-'),
+                                  .replace('text-pink-600', 'bg-pink-500'),
                               )}
                               title={`${count} ${cfg.label}`}
                             >
@@ -253,13 +369,11 @@ export function CalendarModule() {
               ) : 'Selecione um dia'}
             </CardTitle>
             <CardDescription>
+              <ListChecks className="mr-1 inline h-3 w-3" />
               {selectedDayEvents.length} evento(s)
               {selectedDayEvents.length > 0 && (
                 <span className="ml-2 text-[10px] text-muted-foreground">
-                  · Total: {formatCurrency(selectedDayEvents.reduce((s, e) => {
-                    const match = e.description.match(/R\$ ([\d,.]+)/)
-                    return match ? s + parseFloat(match[1].replace('.', '').replace(',', '.')) : s
-                  }, 0))}
+                  · {selectedDayEvents.filter((e) => e.status === 'vencido' || e.status === 'atrasada').length} vencido(s)
                 </span>
               )}
             </CardDescription>
@@ -273,44 +387,62 @@ export function CalendarModule() {
                 </div>
               ) : (
                 <div className="divide-y divide-border">
-                  {selectedDayEvents.map((event) => {
-                    const cfg = getEventTypeConfig(event.type)
-                    return (
-                      <div key={event.id} className="flex gap-3 px-4 py-3 hover:bg-muted/30 transition-colors">
-                        <div className={cn(
-                          'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-                          cfg.color
-                            .replace('text-red-600', 'bg-red-100 text-red-700')
-                            .replace('text-green-600', 'bg-green-100 text-green-700')
-                            .replace('text-blue-600', 'bg-blue-100 text-blue-700')
-                            .replace('text-purple-600', 'bg-purple-100 text-purple-700')
-                            .replace('text-orange-600', 'bg-orange-100 text-orange-700')
-                            .replace('text-teal-600', 'bg-teal-100 text-teal-700')
-                            .replace('text-pink-600', 'bg-pink-100 text-pink-700'),
-                        )}>
-                          {event.type === 'exame' ? 'E' :
-                           event.type === 'entrega' ? 'D' :
-                           event.type === 'cotacao' ? 'C' :
-                           event.type === 'movimento_estoque' ? 'S' :
-                           event.type === 'pagamento' ? 'P' :
-                           event.type === 'recebimento' ? 'R' : '?'}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="text-sm font-medium leading-tight">{event.title}</p>
-                            {getStatusBadge(event.status)}
+                  {(() => {
+                    const grouped: Record<string, typeof selectedDayEvents> = {}
+                    for (const ev of selectedDayEvents) {
+                      (grouped[ev.type] ??= []).push(ev)
+                    }
+                    return Object.entries(grouped).map(([type, events]) => {
+                      const cfg = getEventTypeConfig(type as CalendarEventType)
+                      return (
+                        <div key={type}>
+                          <div className={cn(
+                            'sticky top-0 z-10 flex items-center gap-2 px-4 py-2 text-xs font-semibold',
+                            cfg.color,
+                            'bg-card',
+                          )}>
+                            <span className={cn('h-2 w-2 rounded-full', cfg.color.replace('text-', 'bg-'))} />
+                            {cfg.label}
+                            <span className="text-muted-foreground font-normal">({events.length})</span>
                           </div>
-                          <p className="mt-0.5 text-xs text-muted-foreground">{event.description}</p>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
-                            <span className={cn('font-medium', cfg.color)}>{cfg.label}</span>
-                            {showCompanyBadge && event.companyId && (
-                              <CompanyBadge companyId={event.companyId} />
-                            )}
-                          </div>
+                          {events.map((event) => (
+                            <div key={event.id} className="flex cursor-pointer gap-3 px-4 py-3 hover:bg-muted/30 transition-colors" onClick={() => handleEventClick(event.type)}>
+                              <div className={cn(
+                                'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                                cfg.color
+                                  .replace('text-red-600', 'bg-red-100 text-red-700')
+                                  .replace('text-green-600', 'bg-green-100 text-green-700')
+                                  .replace('text-blue-600', 'bg-blue-100 text-blue-700')
+                                  .replace('text-purple-600', 'bg-purple-100 text-purple-700')
+                                  .replace('text-orange-600', 'bg-orange-100 text-orange-700')
+                                  .replace('text-teal-600', 'bg-teal-100 text-teal-700')
+                                  .replace('text-pink-600', 'bg-pink-100 text-pink-700'),
+                              )}>
+                                {type === 'exame' ? 'E' :
+                                 type === 'entrega' ? 'D' :
+                                 type === 'cotacao' ? 'C' :
+                                 type === 'movimento_estoque' ? 'S' :
+                                 type === 'pagamento' ? 'P' :
+                                 type === 'recebimento' ? 'R' : '?'}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="text-sm font-medium leading-tight">{event.title}</p>
+                                  {getStatusBadge(event.status)}
+                                </div>
+                                <p className="mt-0.5 text-xs text-muted-foreground">{event.description}</p>
+                                <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
+                                  {showCompanyBadge && event.companyId && (
+                                    <CompanyBadge companyId={event.companyId} />
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
                         </div>
-                      </div>
-                    )
-                  })}
+                      )
+                    })
+                  })()}
                 </div>
               )}
             </ScrollArea>
@@ -326,50 +458,83 @@ export function CalendarModule() {
             Próximos eventos
           </CardTitle>
           <CardDescription>
-            {allEvents.filter((e) => e.date >= today).length} evento(s) de hoje em diante
+            {upcomingCount} pendente(s) pela frente
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="divide-y divide-border max-h-[300px] overflow-y-auto">
-            {allEvents
-              .filter((e) => e.date >= today)
-              .sort((a, b) => a.date.localeCompare(b.date))
-              .slice(0, 50)
-              .map((event) => {
-                const cfg = getEventTypeConfig(event.type)
-                return (
-                  <div key={event.id} className="flex items-center gap-3 px-4 py-2 hover:bg-muted/30 transition-colors">
-                    <div className={cn(
-                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white',
-                      cfg.color
-                        .replace('text-red-600', 'bg-red-500')
-                        .replace('text-green-600', 'bg-green-500')
-                        .replace('text-blue-600', 'bg-blue-500')
-                        .replace('text-purple-600', 'bg-purple-500')
-                        .replace('text-orange-600', 'bg-orange-500')
-                        .replace('text-teal-600', 'bg-teal-500')
-                        .replace('text-pink-600', 'bg-pink-500'),
-                    )}>
-                      {new Date(event.date).getDate()}
+          <div className="max-h-[350px] overflow-y-auto">
+            {(() => {
+              const tomorrow = new Date()
+              tomorrow.setDate(tomorrow.getDate() + 1)
+              const tomorrowStr = tomorrow.toISOString().split('T')[0]
+              const in7Days = new Date()
+              in7Days.setDate(in7Days.getDate() + 7)
+              const in7DaysStr = in7Days.toISOString().split('T')[0]
+
+              const future = allEvents
+                .filter((e) => e.date >= today)
+                .sort((a, b) => a.date.localeCompare(b.date) || (EVENT_ORDER[a.type] ?? 99) - (EVENT_ORDER[b.type] ?? 99))
+                .slice(0, 60)
+
+              const groups: { label: string; events: typeof future }[] = [
+                { label: 'Hoje', events: future.filter((e) => e.date === today) },
+                { label: 'Amanhã', events: future.filter((e) => e.date === tomorrowStr) },
+                { label: 'Esta semana', events: future.filter((e) => e.date > tomorrowStr && e.date <= in7DaysStr) },
+                { label: 'Futuro', events: future.filter((e) => e.date > in7DaysStr) },
+              ]
+
+              return groups.map((group) =>
+                group.events.length === 0 ? null : (
+                  <div key={group.label}>
+                    <div className="sticky top-0 z-10 bg-card px-4 py-2 text-xs font-semibold text-muted-foreground border-b border-border">
+                      {group.label} · {group.events.length} evento(s)
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-muted-foreground">{formatDate(event.date)}</span>
-                        <span className="text-xs text-muted-foreground">·</span>
-                        <span className={cn('text-xs font-medium', cfg.color)}>{cfg.label}</span>
-                      </div>
-                      <p className="text-sm font-medium leading-tight">{event.title}</p>
-                      <p className="text-xs text-muted-foreground">{event.description}</p>
+                    <div className="divide-y divide-border">
+                      {group.events.map((event) => {
+                        const cfg = getEventTypeConfig(event.type)
+                        return (
+                          <div key={event.id} className="flex cursor-pointer items-center gap-3 px-4 py-2 hover:bg-muted/30 transition-colors" onClick={() => handleEventClick(event.type)}>
+                            <div className={cn(
+                              'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white',
+                              cfg.color
+                                .replace('text-red-600', 'bg-red-500')
+                                .replace('text-green-600', 'bg-green-500')
+                                .replace('text-blue-600', 'bg-blue-500')
+                                .replace('text-purple-600', 'bg-purple-500')
+                                .replace('text-orange-600', 'bg-orange-500')
+                                .replace('text-teal-600', 'bg-teal-500')
+                                .replace('text-pink-600', 'bg-pink-500'),
+                            )}>
+                              {new Date(event.date).getDate()}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                {group.label === 'Hoje' && (
+                                  <Badge variant="warning" className="text-[10px] px-1 py-0">Hoje</Badge>
+                                )}
+                                {group.label !== 'Hoje' && (
+                                  <span className="text-xs font-medium text-muted-foreground">{formatDate(event.date)}</span>
+                                )}
+                                <span className="text-xs text-muted-foreground">·</span>
+                                <span className={cn('text-xs font-medium', cfg.color)}>{cfg.label}</span>
+                              </div>
+                              <p className="text-sm font-medium leading-tight">{event.title}</p>
+                              <p className="text-xs text-muted-foreground">{event.description}</p>
+                            </div>
+                            <div className="shrink-0">
+                              {getStatusBadge(event.status)}
+                            </div>
+                            {showCompanyBadge && event.companyId && (
+                              <CompanyBadge companyId={event.companyId} />
+                            )}
+                          </div>
+                        )
+                      })}
                     </div>
-                    <div className="shrink-0">
-                      {getStatusBadge(event.status)}
-                    </div>
-                    {showCompanyBadge && event.companyId && (
-                      <CompanyBadge companyId={event.companyId} />
-                    )}
                   </div>
-                )
-              })}
+                ),
+              )
+            })()}
             {allEvents.filter((e) => e.date >= today).length === 0 && (
               <div className="p-6 text-center text-sm text-muted-foreground">
                 Nenhum evento futuro encontrado

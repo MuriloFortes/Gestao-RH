@@ -3,11 +3,13 @@ import {
   Calendar,
   CheckCircle2,
   Download,
+  FileSpreadsheet,
   Pencil,
   Plus,
   Search,
   Stethoscope,
   Trash2,
+  X,
 } from 'lucide-react'
 import type { Exam, ExamStatus, ExamType } from '@/types'
 import { useScopedData } from '@/context/DataContext'
@@ -24,6 +26,8 @@ import { formatDate } from '@/utils/formatters'
 import { isDueToday, todayISO } from '@/utils/dateUtils'
 import { notifySuccess } from '@/services/notificationService'
 import { ExamFormDialog } from '@/components/rh/ExamFormDialog'
+import { SimpleExcelImport } from '@/components/common/SimpleExcelImport'
+import { generateId } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -35,6 +39,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Checkbox } from '@/components/ui/checkbox'
+import { BatchActionsBar } from '@/components/common/BatchActionsBar'
 import { cn } from '@/lib/utils'
 
 const statusVariant: Record<ExamStatus, 'secondary' | 'success' | 'warning' | 'destructive'> = {
@@ -62,6 +68,18 @@ export function RHExamsModule() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Exam | null>(null)
   const [defaultEmployeeId, setDefaultEmployeeId] = useState<string>()
+  const [importOpen, setImportOpen] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [showOverdueBanner, setShowOverdueBanner] = useState(true)
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   const stats = useMemo(() => getExamStats(scoped.exams), [scoped.exams])
   const upcoming = useMemo(() => getUpcomingExams(scoped.exams, 30), [scoped.exams])
@@ -86,6 +104,16 @@ export function RHExamsModule() {
     })
   }, [scoped.exams, scoped.employees, employeeFilter, typeFilter, statusFilter, search])
 
+  const selectAllChecked = filtered.length > 0 && filtered.every((e) => selectedIds.has(e.id))
+  const someSelected = filtered.some((e) => selectedIds.has(e.id))
+
+  const toggleSelectAll = () => {
+    if (selectAllChecked) setSelectedIds(new Set())
+    else setSelectedIds(new Set(filtered.map((e) => e.id)))
+  }
+
+  const clearSelection = () => setSelectedIds(new Set())
+
   const handleSave = (exam: Exam) => {
     const saved = { ...exam, companyId: resolveCompanyId(exam.companyId) }
     const isEdit = data.exams.some((e) => e.id === saved.id)
@@ -96,6 +124,24 @@ export function RHExamsModule() {
         : [...prev.exams, saved],
     }))
     notifySuccess(isEdit ? 'Exame atualizado' : 'Exame agendado')
+  }
+
+  const handleImportExams = (rows: Record<string, string>[], mode: 'replace' | 'append') => {
+    const exams: Exam[] = rows.map((r) => ({
+      id: generateId(),
+      companyId: resolveCompanyId(),
+      employeeId: '',
+      examType: (r.tipo || r.examType || 'periodico') as ExamType,
+      scheduledDate: r.data || r.scheduledDate || todayISO(),
+      status: (r.status || 'agendado') as ExamStatus,
+      clinic: r.clinica || r.clinic || '',
+      notes: r.observacoes || r.notes || undefined,
+    }))
+    setData((prev) => ({
+      ...prev,
+      exams: mode === 'replace' ? exams : [...prev.exams, ...exams],
+    }))
+    notifySuccess(`${exams.length} exame(s) importado(s)`)
   }
 
   const handleDelete = (id: string) => {
@@ -119,6 +165,35 @@ export function RHExamsModule() {
     notifySuccess('Exame marcado como realizado', getEmployeeName(scoped.employees, exam.employeeId))
   }
 
+  const handleBatchMarkCompleted = () => {
+    selectedIds.forEach((id) => {
+      const exam = data.exams.find((e) => e.id === id)
+      if (exam && (exam.status === 'agendado' || exam.status === 'pendente')) {
+        handleMarkCompleted(exam)
+      }
+    })
+    clearSelection()
+  }
+
+  const handleBatchDelete = () => {
+    const deleted = data.exams.filter((e) => selectedIds.has(e.id))
+    if (deleted.length === 0) return
+    setData((prev) => ({
+      ...prev,
+      exams: prev.exams.filter((e) => !selectedIds.has(e.id)),
+    }))
+    notifySuccess(`${deleted.length} exame(s) excluído(s)`)
+    clearSelection()
+  }
+
+  const handleBatchExport = () => {
+    exportRHExcel(
+      { ...data, exams: data.exams.filter((e) => selectedIds.has(e.id)), employees: [], benefitHistory: [] },
+      companyFilter,
+    )
+    clearSelection()
+  }
+
   const isOverdue = (exam: Exam) => {
     const today = todayISO()
     return (
@@ -139,6 +214,10 @@ export function RHExamsModule() {
             <Download className="mr-2 h-4 w-4" />
             Exportar Excel
           </Button>
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <FileSpreadsheet className="mr-2 h-4 w-4" />
+            Importar
+          </Button>
           <Button
             onClick={() => {
               setEditing(null)
@@ -153,8 +232,15 @@ export function RHExamsModule() {
         </div>
       </div>
 
-      {stats.overdue > 0 && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
+      {showOverdueBanner && stats.overdue > 0 && (
+        <div className="group relative rounded-lg border border-destructive/30 bg-destructive/5 p-4">
+          <button
+            onClick={() => setShowOverdueBanner(false)}
+            className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/20 hover:text-destructive group-hover:opacity-100"
+            aria-label="Fechar"
+          >
+            <X className="h-4 w-4" />
+          </button>
           <p className="font-medium text-destructive">
             {stats.overdue} exame(s) com data programada vencida e não realizados
           </p>
@@ -303,6 +389,13 @@ export function RHExamsModule() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted/50">
+                  <th className="w-10 px-2 py-3">
+                    <Checkbox
+                      checked={selectAllChecked ? true : someSelected ? 'indeterminate' : false}
+                      onCheckedChange={toggleSelectAll}
+                      aria-label="Selecionar todos"
+                    />
+                  </th>
                   <th className="px-4 py-3 text-left font-medium">Colaborador</th>
                   {showCompanyBadge && (
                     <th className="px-4 py-3 text-left font-medium">Empresa</th>
@@ -329,6 +422,13 @@ export function RHExamsModule() {
                         today && exam.status !== 'realizado' && 'bg-warning/5',
                       )}
                     >
+                      <td className="w-10 px-2 py-3">
+                        <Checkbox
+                          checked={selectedIds.has(exam.id)}
+                          onCheckedChange={() => toggleSelect(exam.id)}
+                          aria-label={`Selecionar exame`}
+                        />
+                      </td>
                       <td className="px-4 py-3 font-medium">
                         {getEmployeeName(scoped.employees, exam.employeeId)}
                         {exam.notes && (
@@ -420,16 +520,37 @@ export function RHExamsModule() {
                 })}
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={showCompanyBadge ? 9 : 8} className="px-4 py-12 text-center text-muted-foreground">
+                    <td colSpan={showCompanyBadge ? 10 : 9} className="px-4 py-12 text-center text-muted-foreground">
                       Nenhum exame encontrado
                     </td>
                   </tr>
                 )}
               </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
+              </table>
+            </div>
+            <BatchActionsBar
+              selectedCount={selectedIds.size}
+              onClear={clearSelection}
+              actions={[
+                {
+                  label: 'Marcar como Realizado',
+                  onClick: handleBatchMarkCompleted,
+                  disabled: !filtered.some((e) => (e.status === 'agendado' || e.status === 'pendente') && selectedIds.has(e.id)),
+                },
+                {
+                  label: 'Excluir',
+                  variant: 'destructive',
+                  onClick: handleBatchDelete,
+                },
+                {
+                  label: 'Exportar Selecionados',
+                  variant: 'outline',
+                  onClick: handleBatchExport,
+                },
+              ]}
+            />
+          </CardContent>
+        </Card>
 
       <ExamFormDialog
         open={formOpen}
@@ -439,6 +560,20 @@ export function RHExamsModule() {
         defaultEmployeeId={defaultEmployeeId}
         showCompanyField={showCompanyBadge}
         onSave={handleSave}
+      />
+
+      <SimpleExcelImport
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        title="Exames"
+        columns={[
+          { key: 'examType', label: 'Tipo', required: true },
+          { key: 'scheduledDate', label: 'Data' },
+          { key: 'status', label: 'Status' },
+          { key: 'clinic', label: 'Clínica' },
+          { key: 'notes', label: 'Observações' },
+        ]}
+        onImport={handleImportExams}
       />
     </div>
   )

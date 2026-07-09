@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { Toaster } from 'sonner'
 import type { NavItem } from '@/types'
 import { DataProvider, useData } from '@/context/DataContext'
+import { NavigationProvider } from '@/context/NavigationContext'
 import { showStartupToasts } from '@/services/notificationService'
+import { loadAppearance, applyAppearance } from '@/services/appearanceService'
 import { Header } from '@/components/common/Header'
 import { Sidebar } from '@/components/common/Sidebar'
 import { Dashboard } from '@/components/Dashboard'
@@ -11,6 +13,8 @@ import { PurchasesModule } from '@/components/PurchasesModule'
 import { InventoryModule } from '@/components/InventoryModule'
 import { RHBenefitsModule } from '@/components/RHBenefitsModule'
 import { RHExamsModule } from '@/components/RHExamsModule'
+import { TimeTrackingModule } from '@/components/TimeTrackingModule'
+import { CalendarModule } from '@/components/CalendarModule'
 import { SettingsModule } from '@/components/SettingsModule'
 
 function AppContent() {
@@ -21,6 +25,10 @@ function AppContent() {
   useEffect(() => {
     showStartupToasts(notifications)
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    applyAppearance(loadAppearance())
   }, [])
 
   const renderPage = () => {
@@ -37,6 +45,10 @@ function AppContent() {
         return <RHBenefitsModule />
       case 'rh-exams':
         return <RHExamsModule />
+      case 'time-tracking':
+        return <TimeTrackingModule />
+      case 'calendar':
+        return <CalendarModule />
       case 'settings':
         return <SettingsModule />
       default:
@@ -46,6 +58,7 @@ function AppContent() {
 
   return (
     <div className="flex min-h-screen bg-background">
+      <NavigationProvider onNavigate={setActiveNav}>
       <Sidebar
         active={activeNav}
         onNavigate={setActiveNav}
@@ -55,8 +68,9 @@ function AppContent() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <Header onMenuClick={() => setMobileOpen(true)} />
-        <main className="flex-1 overflow-auto p-4 lg:p-6">{renderPage()}</main>
+        <main className="flex-1 overflow-auto px-[var(--space-page)] py-[var(--space-page)]">{renderPage()}</main>
       </div>
+      </NavigationProvider>
 
       <Toaster position="top-right" richColors closeButton />
     </div>
